@@ -690,3 +690,27 @@ img {
 .tr-overlay:fullscreen { display: flex; align-items: center; justify-content: center; }
 .tr-overlay-text { max-width: 50em; text-align: center; pointer-events: none; }
 .unsaved { border-color: #c0392b !important; }
+
+/* Guided calibration */
+.tr-overlay-text { position: relative; z-index: 2; }
+.tr-wiz-paused { color: #606c76; font-size: 1.3rem; }
+.tr-wiz-steps { display: flex; justify-content: center; gap: .6em; margin-bottom: 1.5em; }
+.tr-wiz-steps span { width: 2.4em; height: 2.4em; line-height: 2.4em; border-radius: 50%; background: #dfe7ee; color: #606c76; font-weight: bold; }
+.tr-wiz-steps span.now { background: #2f6fb0; color: white; }
+.tr-wiz-steps span.done { background: #5e9f41; color: white; }
+.tr-wiz-text { font-size: 1.8rem; }
+.tr-wiz-progress { font-size: 2.4rem; letter-spacing: .3em; color: #5e9f41; min-height: 1.5em; }
+.tr-wiz-meter { display: none; max-width: 30em; margin: 1em auto; height: 18px; }
+.tr-wiz-warning { color: #c0392b; font-weight: bold; }
+.tr-wiz-result { font-family: monospace; font-size: 1.4rem; white-space: pre-wrap; text-align: left; display: inline-block; }
+.tr-wiz-buttons { pointer-events: auto; margin-top: 1em; }
+.tr-wiz-buttons button { display: none; margin: 0 .5em; }
+.tr-wiz-wall { position: absolute; top: 0; bottom: 0; width: 18px; background: rgba(94, 159, 65, .75); display: none;
+  animation: tr-pulse .8s ease-in-out infinite alternate; z-index: 1; }
+.tr-ghost { position: absolute; top: 60%; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%;
+  background: #2f6fb0; box-shadow: 0 0 0 6px rgba(47, 111, 176, .25); display: none; z-index: 1;
+  animation-name: tr-move; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+@keyframes tr-pulse { from { opacity: .35; } to { opacity: 1; } }
+@keyframes tr-move { 0% { left: var(--from); opacity: 0; } 10% { opacity: 1; } 85% { left: var(--to); opacity: 1; } 100% { left: var(--to); opacity: 0; } }
+@keyframes tr-check { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.tr-wiz-progress .tick { display: inline-block; animation: tr-check .3s ease-out; }

@@ -395,6 +395,7 @@ function trHandleTelemetry(view) {
     };
     trTrackAhead(wasInZone);
     trRender();
+    trWizPressure();
   } else if (kind === 3) {  /* EVENT */
     trEvent(view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint16(7, true), view.getUint16(9, true));
   }
@@ -413,6 +414,9 @@ function trEvent(event, detail, active, est, value) {
     if (element)
       setValue(element, value);
   }
+
+  if (event === 1)
+    trWizSwitchDetected();
 
   const dir = value === 1 ? 'left' : value === 2 ? 'right' : '';
   const text = {
@@ -488,6 +492,10 @@ async function trFullscreen() {
 /* Entering or leaving the calibration screen changes whether switching is paused */
 async function trCalibrationModeChanged() {
   const paused = trCalibrating();
+  if (paused && !TR.wiz)
+    trWizStart();
+  if (!paused)
+    trWizStop();
   document.getElementById('tr-overlay-paused').textContent = paused
     ? 'Switching to the other PC is paused while this screen is open.'
     : 'Act as companion is on: switching is live, push into the facing wall to test it.';
@@ -523,6 +531,7 @@ function trOnMove(event) {
 
   trSendHint(false);
   trRender();
+  trWizUpdate();
 }
 
 function trWallChange(from, to) {
@@ -701,3 +710,154 @@ window.addEventListener('beforeunload', () => {
     trSubscribe();
   }
 });
+
+
+/* ---------- Guided calibration in full screen ----------
+   1 go to the far wall, 2 six sweeps (slow, then normal), 3 touch the facing wall three times,
+   4 push like a real switch (dry run reports it), 5 results */
+
+const WIZ_SWEEPS = 6, WIZ_SLOW_SWEEPS = 3, WIZ_FACING_HITS = 3;
+const WIZ_TITLES = ['', 'Get ready', 'Sweep across', 'Touch the edge', 'Push to switch', 'Done'];
+
+function trFarWall() { return trFacingWall() === 'R' ? 'L' : 'R'; }
+function wallName(wall) { return wall === 'L' ? 'left' : 'right'; }
+function el(id) { return document.getElementById(id); }
+
+function trWizStart() {
+  trResetCalibration();
+  TR.wiz = {step: 1, sweepBase: 0, driftBase: 0, switched: false};
+  trWizRender();
+}
+
+function trWizStop() {
+  TR.wiz = null;
+  for (const id of ['tr-wiz-wall', 'tr-ghost'])
+    el(id).style.display = 'none';
+}
+
+function trWizGo(step) {
+  const w = TR.wiz;
+  w.step = step;
+  w.sweepBase = TR.sweeps.length;
+  w.driftBase = TR.drift.length;
+  trWizRender();
+}
+
+function trWizSkip() {
+  if (TR.wiz && TR.wiz.step === 4)
+    trWizGo(5);
+}
+
+function trWizSwitchDetected() {
+  if (TR.wiz && TR.wiz.step === 4) {
+    TR.wiz.switched = true;
+    trWizGo(5);
+  }
+}
+
+/* Called on every move and wall change: advance when the user did what the step asks */
+function trWizUpdate() {
+  const w = TR.wiz;
+  if (!w)
+    return;
+
+  if (w.step === 1 && TR.wall === trFarWall())
+    return trWizGo(2);
+  if (w.step === 2 && TR.sweeps.length - w.sweepBase >= WIZ_SWEEPS)
+    return trWizGo(3);
+  if (w.step === 3 && TR.drift.length - w.driftBase >= WIZ_FACING_HITS)
+    return trWizGo(4);
+  trWizRender();
+}
+
+function trWizPressure() {
+  if (!TR.wiz || TR.wiz.step !== 4 || !TR.edge)
+    return;
+  const push = trParams().push;
+  const ratio = push > 0 ? Math.min(1, TR.edge.pressure / push) : 0;
+  el('tr-wiz-pressure').style.width = `${ratio * 100}%`;
+}
+
+/* Animate a ghost cursor from one wall to the other, and light up the wall to aim for */
+function trWizAnimate(from, to, seconds, wall, alternate = false) {
+  const ghost = el('tr-ghost');
+  ghost.style.display = 'block';
+  ghost.style.setProperty('--from', `${from}%`);
+  ghost.style.setProperty('--to', `${to}%`);
+  ghost.style.animationDuration = `${seconds}s`;
+  ghost.style.animationDirection = alternate ? 'alternate' : 'normal';
+
+  const target = el('tr-wiz-wall');
+  target.style.display = wall ? 'block' : 'none';
+  target.style.left = wall === 'L' ? '0' : '';
+  target.style.right = wall === 'R' ? '0' : '';
+}
+
+function trWizTicks(done, total) {
+  return Array.from({length: total}, (_, i) => i < done ? '<span class="tick">&#10003;</span>' : '&#9675;').join(' ');
+}
+
+function trWizRender() {
+  const w = TR.wiz;
+  if (!w)
+    return;
+
+  const facing = trFacingWall(), far = trFarWall();
+  const edgeX = wall => (wall === 'L' ? 3 : 97);
+  let text = '', progress = '', warning = '';
+
+  el('tr-wiz-steps').innerHTML = [1, 2, 3, 4].map(n =>
+    `<span class="${n < w.step ? 'done' : n === w.step ? 'now' : ''}">${n < w.step ? '&#10003;' : n}</span>`).join('');
+  el('tr-wiz-title').textContent = WIZ_TITLES[w.step];
+  el('tr-wiz-meter').style.display = w.step === 4 ? 'block' : 'none';
+
+  if (w.step === 1) {
+    text = `Move the cursor to the <b>${wallName(far)}</b> edge, away from the other PC, and stop there.`;
+    trWizAnimate(50, edgeX(far), 1.6, far);
+  } else if (w.step === 2) {
+    const done = TR.sweeps.length - w.sweepBase;
+    const slow = done < WIZ_SLOW_SWEEPS;
+    const target = TR.wall === 'L' ? 'R' : TR.wall === 'R' ? 'L' : (TR.stroke ? (TR.stroke.from === 'L' ? 'R' : 'L') : facing);
+    text = `Move across to the <b>${wallName(target)}</b> edge and stop at the wall, ` +
+           (slow ? '<b>slowly</b>.' : 'at your <b>normal speed</b>.') + ' Then come back the same way.';
+    progress = trWizTicks(done, WIZ_SWEEPS);
+    trWizAnimate(edgeX(target === 'L' ? 'R' : 'L'), edgeX(target), slow ? 3 : 1.2, target);
+  } else if (w.step === 3) {
+    const done = TR.drift.length - w.driftBase;
+    text = `Move a little away from the <b>${wallName(facing)}</b> edge (towards the other PC) and back to it until it stops. ` +
+           'Each touch shows how far off DeskHop\'s guess is.';
+    progress = trWizTicks(done, WIZ_FACING_HITS);
+    trWizAnimate(facing === 'R' ? 80 : 20, edgeX(facing), 0.9, facing, true);
+  } else if (w.step === 4) {
+    text = `Now push into the <b>${wallName(facing)}</b> edge the way you would to switch PCs. ` +
+           'Switching is paused, the bar shows how close the push gets.';
+    trWizAnimate(facing === 'R' ? 90 : 10, edgeX(facing), 0.5, facing, true);
+    if (TR.edge && !(TR.edge.flags & 0x02))
+      warning = 'Edge switching is off in Common Config, so no push will switch. Skip, or turn it on.';
+  } else {
+    text = w.switched ? 'A push at the edge was detected as a switch.' : 'Calibration measured.';
+    trWizAnimate(0, 0, 1, null);
+    el('tr-ghost').style.display = 'none';
+  }
+
+  if (isNaN(trParams().pos))
+    warning = 'Waiting for the settings from DeskHop (click Connect / Read if this stays).';
+  else if (w.step < 5 && TR.edge && !(TR.edge.flags & 0x01))
+    warning = 'DeskHop is not in gaming mode, calibration only applies to gaming mode (Left Ctrl + Right Shift + G).';
+
+  el('tr-wiz-text').innerHTML = text;
+  el('tr-wiz-progress').innerHTML = progress;
+  el('tr-wiz-warning').textContent = warning;
+  el('tr-overlay-cal').style.display = w.step === 5 ? 'inline-block' : 'none';
+  el('tr-wiz-apply').style.display = w.step === 5 ? 'inline-block' : 'none';
+  el('tr-wiz-again').style.display = w.step === 5 ? 'inline-block' : 'none';
+  el('tr-wiz-skip').style.display = w.step === 4 ? 'inline-block' : 'none';
+  if (w.step === 5)
+    trShowCalibration();
+}
+
+async function trWizApply() {
+  await trApplyCalibration();
+  el('tr-wiz-text').innerHTML = 'Saved on both boards. Try switching for real: press Esc and push into the edge.';
+  el('tr-wiz-apply').style.display = 'none';
+}

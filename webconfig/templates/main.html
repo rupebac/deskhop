@@ -180,12 +180,23 @@
       </div>
 
       <div id="tr-overlay" class="tr-overlay">
+        <div class="tr-wiz-wall" id="tr-wiz-wall"></div>
+        <div class="tr-ghost" id="tr-ghost"></div>
         <div class="tr-overlay-text">
-          <h3>Sweep wall to wall</h3>
-          <p><b id="tr-overlay-paused"></b></p>
-          <p>Move the cursor all the way to one side, then across to the other side and stop at the wall. Repeat a few times, slow and fast.<br />
-          Also hit the wall facing the other PC a few times; after Esc, the Events list shows where a push would have switched. Press Esc when done.</p>
-          <p id="tr-overlay-cal"></p>
+          <p class="tr-wiz-paused" id="tr-overlay-paused"></p>
+          <div class="tr-wiz-steps" id="tr-wiz-steps"></div>
+          <h2 id="tr-wiz-title"></h2>
+          <p class="tr-wiz-text" id="tr-wiz-text"></p>
+          <div class="tr-wiz-progress" id="tr-wiz-progress"></div>
+          <div class="tr-meter tr-wiz-meter" id="tr-wiz-meter"><div id="tr-wiz-pressure"></div></div>
+          <p class="tr-wiz-warning" id="tr-wiz-warning"></p>
+          <p class="tr-wiz-result" id="tr-overlay-cal"></p>
+          <div class="tr-wiz-buttons" id="tr-wiz-buttons">
+            <button class="button" id="tr-wiz-apply" onclick="trWizApply()">Apply</button>
+            <button class="button button-outline" id="tr-wiz-skip" onclick="trWizSkip()">Skip</button>
+            <button class="button button-outline" id="tr-wiz-again" onclick="trWizStart()">Again</button>
+            <button class="button button-clear" onclick="document.exitFullscreen()">Close</button>
+          </div>
         </div>
       </div>
     </div>
