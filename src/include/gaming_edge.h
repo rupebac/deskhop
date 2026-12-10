@@ -24,6 +24,10 @@
 #define GAMING_EDGE_SPEED_MID   4.0f
 #define GAMING_EDGE_SPEED_FAST  16.0f
 
+/* Hosts accelerate on a smoothed speed, not one USB report: per-report speed jitters with 1 ms
+   frame timing. A short exponential average follows that (and the fit uses the same weights). */
+#define GAMING_EDGE_SPEED_SMOOTH_MS 10.0f
+
 /* What a host-side helper (companion app, or the config page in full screen) reports about the
    real cursor. Only meaningful while fresh and for the active output. */
 typedef struct {
@@ -53,6 +57,8 @@ typedef struct {
     uint64_t calibration_until_us;
     int64_t calibration_travel;
     float speed_weights[GAMING_EDGE_SPEED_KNOTS]; // How the last report split over slow/mid/fast
+    float speed;              // Smoothed speed, counts per ms
+    uint64_t last_motion_us;  // Last report with movement (button/wheel reports don't count)
     bool in_zone;     // Last update was inside the facing-edge zone (estimate or host)
     uint8_t last_fire; // gaming_edge_fire_e of the last decision that returned a direction
 } gaming_edge_state_t;

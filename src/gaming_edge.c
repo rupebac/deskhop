@@ -146,10 +146,22 @@ enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *
     uint64_t dt_us = now_us - edge->last_report_us;
     edge->last_report_us = now_us;
 
-    /* Speed in counts per ms, like the host sees it (dx/dy are counts x GAMING_EDGE_UNITS_PER_COUNT) */
-    float dt_ms  = fmaxf((float)dt_us / 1000.0f, 0.25f);
-    float counts = hypotf((float)dx, (float)dy) / GAMING_EDGE_UNITS_PER_COUNT;
-    gaming_edge_speed_weights(counts / dt_ms, edge->speed_weights);
+    /* Speed in counts per ms, like the host sees it (dx/dy are counts x GAMING_EDGE_UNITS_PER_COUNT).
+       Button and wheel reports carry no movement: they must not shorten the next report's interval,
+       which would fake a speed spike. */
+    if (dx || dy) {
+        uint64_t motion_dt_us = now_us - edge->last_motion_us;
+        edge->last_motion_us = now_us;
+
+        float dt_ms   = fmaxf((float)motion_dt_us / 1000.0f, 0.25f);
+        float counts  = hypotf((float)dx, (float)dy) / GAMING_EDGE_UNITS_PER_COUNT;
+        float instant = counts / dt_ms;
+
+        /* After a pause the first report starts fresh, otherwise average over ~10 ms */
+        float alpha = dt_ms >= 5 * GAMING_EDGE_SPEED_SMOOTH_MS ? 1.0f : 1.0f - expf(-dt_ms / GAMING_EDGE_SPEED_SMOOTH_MS);
+        edge->speed += alpha * (instant - edge->speed);
+        gaming_edge_speed_weights(edge->speed, edge->speed_weights);
+    }
 
     /* Where the estimate was before this report, for the edge zone */
     bool toward_right = output->pos == LEFT;

@@ -235,18 +235,45 @@ static void speed_curve(void) {
 
     gaming_edge_state_t edge = {0};
     gaming_edge_reset(&edge);
+    gaming_edge_anchor(&edge, 0);
     int32_t start = edge.est_x;
     gaming_edge_update(&edge, &output, 1000, 16, 0, false, NULL);           /* 1 count in 1 ms */
     assert(edge.est_x - start == 8);
+
+    /* A sustained fast move (16 counts every ms) settles on the fast scale within ~10 ms */
+    for (int i = 0; i < 60; i++) {
+        start = edge.est_x;
+        gaming_edge_update(&edge, &output, 2000 + i * 1000, 16 * 16, 0, false, NULL);
+        if (edge.est_x >= MAX_SCREEN_COORD - 600)
+            gaming_edge_anchor(&edge, 0), start = 0, gaming_edge_update(&edge, &output, 2000 + i * 1000 + 500, 0, 0, false, NULL);
+    }
+    gaming_edge_anchor(&edge, 0);
     start = edge.est_x;
-    gaming_edge_update(&edge, &output, 2000, 16 * 16, 0, false, NULL);      /* 16 counts in 1 ms */
-    assert(edge.est_x - start == 512);
+    gaming_edge_update(&edge, &output, 62000, 16 * 16, 0, false, NULL);
+    assert(edge.est_x - start >= 509 && edge.est_x - start <= 512);
 
     /* Unset slow/fast keep the old flat behaviour */
     output.gaming_edge_scale_slow_q8 = output.gaming_edge_scale_fast_q8 = 0;
     start = edge.est_x;
-    gaming_edge_update(&edge, &output, 3000, 16 * 16, 0, false, NULL);
+    gaming_edge_update(&edge, &output, 63000, 16 * 16, 0, false, NULL);
     assert(edge.est_x - start == 256);
+}
+
+/* Button and wheel reports (no movement) must not fake a speed spike on the next movement */
+static void no_speed_spike(void) {
+    output_t output = left_pc;
+    gaming_edge_state_t edge = {0};
+    gaming_edge_reset(&edge);
+
+    for (int i = 1; i <= 50; i++)                                      /* 1 count every 8 ms: slow */
+        gaming_edge_update(&edge, &output, i * 8000, 16, 0, false, NULL);
+    float slow = edge.speed;
+    assert(slow < 0.2f);
+
+    gaming_edge_update(&edge, &output, 50 * 8000 + 7750, 0, 0, false, NULL);  /* click, no movement */
+    gaming_edge_update(&edge, &output, 51 * 8000, 16, 0, false, NULL);         /* 0.25 ms later */
+    assert(edge.speed < 0.2f);
+    assert(edge.speed_weights[0] > 0.99f);
 }
 
 static void vertical_estimate(void) {
@@ -296,5 +323,6 @@ int main(void) {
     RUN(fire_reasons);
     RUN(speed_curve);
     RUN(vertical_estimate);
+    RUN(no_speed_spike);
     return 0;
 }
