@@ -30,9 +30,10 @@ const field_map_t api_field_map[] = {
     { 19, false, UINT8,  1, offsetof(device_t, config.output[0].screensaver.mode) },
     { 20, false, UINT8,  1, offsetof(device_t, config.output[0].screensaver.only_if_inactive) },
 
-    /* Screensaver idle and max times (64-bit values) */
-    { 21, false, UINT64, 8, offsetof(device_t, config.output[0].screensaver.idle_time_us) },
-    { 22, false, UINT64, 8, offsetof(device_t, config.output[0].screensaver.max_time_us) },
+    /* A packet carries 8 data bytes and data[0] is the field index, so only 7 bytes of these
+       64-bit values fit. Clamp to 7 (still ~2 years in microseconds); 8 would overflow the payload. */
+    { 21, false, UINT64, 7, offsetof(device_t, config.output[0].screensaver.idle_time_us) },
+    { 22, false, UINT64, 7, offsetof(device_t, config.output[0].screensaver.max_time_us) },
 
     /* Gaming edge settings for Output A */
     { 23, false, UINT32, 4, offsetof(device_t, config.output[0].gaming_edge_threshold) },
@@ -55,9 +56,9 @@ const field_map_t api_field_map[] = {
     { 48, false, UINT8,  1, offsetof(device_t, config.output[1].mouse_park_pos) },
     { 49, false, UINT8,  1, offsetof(device_t, config.output[1].screensaver.mode) },
     { 50, false, UINT8,  1, offsetof(device_t, config.output[1].screensaver.only_if_inactive) },
-    /* Screensaver idle and max times (64-bit values) */
-    { 51, false, UINT64, 8, offsetof(device_t, config.output[1].screensaver.idle_time_us) },
-    { 52, false, UINT64, 8, offsetof(device_t, config.output[1].screensaver.max_time_us) },
+    /* Same 7-byte clamp as output A */
+    { 51, false, UINT64, 7, offsetof(device_t, config.output[1].screensaver.idle_time_us) },
+    { 52, false, UINT64, 7, offsetof(device_t, config.output[1].screensaver.max_time_us) },
 
     /* Gaming edge settings for Output B */
     { 53, false, UINT32, 4, offsetof(device_t, config.output[1].gaming_edge_threshold) },
