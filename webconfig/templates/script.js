@@ -19,10 +19,11 @@ function calcChecksum(report) {
 /* Live view sends hints and lease renewals while the user edits fields, keep reports in order */
 var sendChain = Promise.resolve();
 
+/* Resolves to true only if every report was sent */
 function sendReport(type, payload = [], sendBoth = false) {
-  sendChain = sendChain.then(async () => {
+  const result = sendChain.then(async () => {
     if (!device || !device.opened)
-      return;
+      return false;
 
     /* First send this one, if the first one gets e.g. rebooted */
     if (sendBoth) {
@@ -32,9 +33,14 @@ function sendReport(type, payload = [], sendBoth = false) {
 
     var report = makeReport(type, payload, false);
     await device.sendReport(mgmtReportId, report);
-  }).catch(error => console.warn('sendReport failed', error));
+    return true;
+  }).catch(error => {
+    console.warn('sendReport failed', error);
+    return false;
+  });
 
-  return sendChain;
+  sendChain = result;
+  return result;
 }
 
 function makeReport(type, payload, proxy=false) {
@@ -226,11 +232,19 @@ async function valueChangedHandler(element) {
     uintBuffer = packValue(element, key, dataType);
 
     /* Send to both devices */
-    await sendReport(packetType.setValMsg, uintBuffer, true);
+    const sent = await sendReport(packetType.setValMsg, uintBuffer, true);
 
-    /* Set this as the current value */
+    /* Only a value that reached DeskHop counts as current, so a retry or Save sends it again */
+    if (!sent) {
+      element.classList.add('unsaved');
+      alert('Could not send this change to DeskHop. Check the connection, then change the field or click Save to retry.');
+      return false;
+    }
+
     element.setAttribute('fetched-value', newValue);
+    element.classList.remove('unsaved');
   }
+  return true;
 }
 
 async function saveHandler() {
@@ -245,10 +259,11 @@ async function saveHandler() {
     if (element.hasAttribute('readonly'))
       continue;
 
-    if (origValue != getValue(element))
-      await valueChangedHandler(element);
+    if (origValue != getValue(element) && !(await valueChangedHandler(element)))
+      return;
   }
-  await sendReport(packetType.saveConfigMsg, [], true);
+  if (!(await sendReport(packetType.saveConfigMsg, [], true)))
+    alert('Could not save to DeskHop. Check the connection and click Save again.');
 }
 
 async function wipeConfigHandler() {
@@ -553,9 +568,13 @@ async function trApplyCalibration() {
   for (const [key, value] of updates) {
     const element = document.querySelector(`[data-key="${key}"]`);
     element.value = value;
-    await valueChangedHandler(element);
+    if (!(await valueChangedHandler(element)))
+      return;
   }
-  await sendReport(packetType.saveConfigMsg, [], true);
+  if (!(await sendReport(packetType.saveConfigMsg, [], true))) {
+    alert('Could not save to DeskHop. Check the connection and try again.');
+    return;
+  }
 
   /* New scale changes the estimate error, measure again */
   TR.drift = [];

@@ -689,3 +689,4 @@ img {
 .tr-overlay { display: none; position: fixed; inset: 0; background: #f4f7fa; z-index: 1000; cursor: crosshair; }
 .tr-overlay:fullscreen { display: flex; align-items: center; justify-content: center; }
 .tr-overlay-text { max-width: 50em; text-align: center; pointer-events: none; }
+.unsaved { border-color: #c0392b !important; }
