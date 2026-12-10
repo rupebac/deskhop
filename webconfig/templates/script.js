@@ -4,7 +4,8 @@ var device;
 const packetType = {
   keyboardReportMsg: 1, mouseReportMsg: 2, outputSelectMsg: 3, firmwareUpgradeMsg: 4, switchLockMsg: 7,
   syncBordersMsg: 8, flashLedMsg: 9, wipeConfigMsg: 10, readConfigMsg: 16, writeConfigMsg: 17, saveConfigMsg: 18,
-  rebootMsg: 19, getValMsg: 20, setValMsg: 21, getValAllMsg: 22, proxyPacketMsg: 23
+  rebootMsg: 19, getValMsg: 20, setValMsg: 21, getValAllMsg: 22, proxyPacketMsg: 23,
+  telemetrySubMsg: 27, telemetryMsg: 28, hostCursorMsg: 29
 };
 
 function calcChecksum(report) {
@@ -15,18 +16,25 @@ function calcChecksum(report) {
   return checksum;
 }
 
-async function sendReport(type, payload = [], sendBoth = false) {
-  if (!device || !device.opened)
-    return;
+/* Live view sends hints and lease renewals while the user edits fields, keep reports in order */
+var sendChain = Promise.resolve();
 
-  /* First send this one, if the first one gets e.g. rebooted */
-  if (sendBoth) {
-    var reportProxy = makeReport(type, payload, true);
-    await device.sendReport(mgmtReportId, reportProxy);
+function sendReport(type, payload = [], sendBoth = false) {
+  sendChain = sendChain.then(async () => {
+    if (!device || !device.opened)
+      return;
+
+    /* First send this one, if the first one gets e.g. rebooted */
+    if (sendBoth) {
+      var reportProxy = makeReport(type, payload, true);
+      await device.sendReport(mgmtReportId, reportProxy);
     }
 
     var report = makeReport(type, payload, false);
     await device.sendReport(mgmtReportId, report);
+  }).catch(error => console.warn('sendReport failed', error));
+
+  return sendChain;
 }
 
 function makeReport(type, payload, proxy=false) {
@@ -176,8 +184,13 @@ async function readHandler() {
 
 async function handleInputReport(event) {
   var data = new Uint8Array(event.data.buffer);
-  var key = data[3];
 
+  if (data[2] === packetType.telemetryMsg) {
+    trHandleTelemetry(event.data);
+    return;
+  }
+
+  var key = data[3];
   updateElement(key, event);
 }
 
@@ -241,3 +254,327 @@ async function saveHandler() {
 async function wipeConfigHandler() {
   await sendReport(packetType.wipeConfigMsg, [], true);
 }
+
+
+/* ==================================================== *
+ * Screen transitions: live view, calibration, companion
+ * Wire format: docs/host-protocol.md
+ * ==================================================== */
+
+const MAX_COORD = 32767;
+const TR = {
+  live: false,
+  timer: null,
+  edge: null,            // Last TELEMETRY_EDGE
+  real: null,            // Real cursor x in DeskHop units (full screen only)
+  wall: null,            // 'L', 'R' or null, where the real cursor sits
+  stroke: null,          // Sweep in progress {from, dx, t0}
+  sweeps: [],            // Completed sweeps {units, ms}
+  drift: [],             // |estimate - facing edge| when the real cursor hits the facing wall
+  lastMove: 0,
+  lastHint: 0,
+};
+const SUB_STREAM = 0x01, SUB_DRY_RUN = 0x02;
+const HINT_X_VALID = 0x01, HINT_AT_EDGE = 0x02;
+const FIRE_NAMES = ['other', 'gesture', 'edge assist', 'host hint'];
+
+function apiValue(key) {
+  const element = document.querySelector(`[data-key="${key}"]`);
+  return element ? Number(element.value) : NaN;
+}
+
+/* Our own output (the PC this page runs on) and its settings */
+function trRole() { return apiValue(86); }
+function trKey(offset) { return (trRole() === 1 ? 40 : 10) + offset; }
+function trParams() {
+  return {
+    pos: apiValue(trKey(7)),           /* 1 = left, 2 = right */
+    threshold: apiValue(trKey(13)),
+    scale: apiValue(trKey(16)),
+    zone: apiValue(trKey(17)),
+    push: apiValue(trKey(18)),
+  };
+}
+/* The wall facing the other PC: a left output faces right */
+function trFacingWall() { return trParams().pos === 1 ? 'R' : 'L'; }
+
+async function trSubscribe() {
+  const flags = TR.live ? SUB_STREAM | (document.getElementById('tr-dry').checked ? SUB_DRY_RUN : 0) : 0;
+  const lease = 2500;
+  await sendReport(packetType.telemetrySubMsg, [flags, 0, lease & 0xff, lease >> 8]);
+}
+
+async function trToggleLive() {
+  TR.live = document.getElementById('tr-live').checked;
+  clearInterval(TR.timer);
+
+  if (TR.live) {
+    if (!device || !device.opened)
+      await connectHandler();
+    TR.timer = setInterval(trTick, 1000);
+  }
+  await trSubscribe();
+}
+
+/* Renew the lease, and keep companion hints alive while the cursor is on this PC */
+async function trTick() {
+  await trSubscribe();
+  await sendReport(packetType.getValMsg, [87]);  /* active output */
+  await sendReport(packetType.getValMsg, [88]);  /* gaming mode */
+}
+
+function trHandleTelemetry(view) {
+  const kind = view.getUint8(3);
+
+  if (kind === 1) {  /* MOTION */
+    const dx = view.getInt32(7, true);
+    if (TR.stroke)
+      TR.stroke.dx += dx;
+  } else if (kind === 2) {  /* EDGE */
+    TR.edge = {
+      flags: view.getUint8(4),
+      est: view.getUint16(5, true),
+      push: view.getUint16(7, true),
+      pressure: view.getUint16(9, true),
+    };
+    trRender();
+  } else if (kind === 3) {  /* EVENT */
+    trEvent(view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint16(7, true), view.getUint16(9, true));
+  }
+}
+
+function trEvent(event, detail, active, est, value) {
+  const dir = value === 1 ? 'left' : value === 2 ? 'right' : '';
+  const text = {
+    1: `would switch ${dir} (${FIRE_NAMES[detail] || detail})`,
+    2: `switched ${dir} (${FIRE_NAMES[detail] || detail}), now on ${active ? 'B' : 'A'}`,
+    3: value ? `calibration hotkey: scale ${value} for output ${detail ? 'B' : 'A'}` : 'calibration hotkey failed',
+  }[event] || `event ${event}`;
+
+  const list = document.getElementById('tr-events');
+  const item = document.createElement('li');
+  item.textContent = `${new Date().toLocaleTimeString()}  ${text}  (estimate ${est})`;
+  list.prepend(item);
+  while (list.children.length > 12)
+    list.lastChild.remove();
+}
+
+function pct(x) { return `${Math.max(0, Math.min(100, x / MAX_COORD * 100))}%`; }
+
+function trMeter(id, value, limit) {
+  const bar = document.getElementById(id);
+  const ratio = limit > 0 ? value / limit : 0;
+  bar.style.width = `${Math.min(100, ratio * 100)}%`;
+  bar.classList.toggle('full', ratio >= 1);
+  document.getElementById(`${id}-num`).textContent = `${value} / ${limit}`;
+}
+
+function trRender() {
+  const p = trParams();
+  const e = TR.edge;
+  const facingRight = trFacingWall() === 'R';
+
+  const zone = document.getElementById('tr-zone');
+  const zoneWidth = isNaN(p.zone) ? 0 : p.zone;
+  zone.style.width = pct(zoneWidth);
+  zone.style.left = facingRight ? pct(MAX_COORD - zoneWidth) : '0%';
+
+  const real = document.getElementById('tr-real');
+  real.style.display = TR.real === null ? 'none' : 'block';
+  if (TR.real !== null)
+    real.style.left = pct(TR.real);
+
+  if (!e)
+    return;
+
+  document.getElementById('tr-est').style.left = pct(e.est);
+  trMeter('tr-push', e.push, p.threshold);
+  trMeter('tr-pressure', e.pressure, p.push);
+
+  const f = e.flags;
+  const on = (bit, name) => (f & bit ? name : null);
+  const flags = [on(0x01, 'gaming'), on(0x02, 'edge switching'), on(0x04, 'calibrating'), on(0x08, 'IN ZONE'),
+                 on(0x10, 'cooldown'), on(0x20, 'button held'), on(0x40, 'host hint'), on(0x80, 'dry run')]
+                .filter(Boolean).join(', ');
+  const role = trRole();
+  document.getElementById('tr-status').textContent =
+    `This PC: ${isNaN(role) ? '?' : role ? 'B' : 'A'} · active: ${apiValue(87) ? 'B' : 'A'} · ` +
+    `estimate ${e.est} · ${flags || 'no flags'}` +
+    ((f & 0x02) ? '' : ' · edge switching is OFF in Common Config');
+}
+
+/* ---------- Full screen: real cursor, sweeps, companion hints ---------- */
+
+async function trFullscreen() {
+  if (!TR.live) {
+    document.getElementById('tr-live').checked = true;
+    await trToggleLive();
+  }
+  const overlay = document.getElementById('tr-overlay');
+  overlay.style.display = 'flex';
+  await overlay.requestFullscreen().catch(() => { overlay.style.display = ''; });
+}
+
+function trWallAt(clientX) {
+  if (clientX <= 0)
+    return 'L';
+  if (clientX >= window.innerWidth - 1)
+    return 'R';
+  return null;
+}
+
+function trOnMove(event) {
+  if (document.fullscreenElement !== document.getElementById('tr-overlay'))
+    return;
+
+  const width = Math.max(1, window.innerWidth - 1);
+  TR.real = Math.round(Math.max(0, Math.min(1, event.clientX / width)) * MAX_COORD);
+  TR.lastMove = performance.now();
+
+  const wall = trWallAt(event.clientX);
+  if (wall !== TR.wall)
+    trWallChange(TR.wall, wall);
+  TR.wall = wall;
+
+  trSendHint(false);
+  trRender();
+}
+
+function trWallChange(from, to) {
+  /* Leaving a wall starts a sweep */
+  if (from && !to)
+    TR.stroke = {from, dx: 0, t0: performance.now()};
+
+  if (!to)
+    return;
+
+  /* Arriving at the opposite wall completes it */
+  if (TR.stroke && to !== TR.stroke.from) {
+    const sign = to === 'R' ? 1 : -1;
+    const units = TR.stroke.dx * sign;
+    if (units > 0)
+      TR.sweeps.push({units, ms: Math.round(performance.now() - TR.stroke.t0)});
+  }
+  TR.stroke = null;
+
+  /* How far off was the estimate when the real cursor hit the facing wall? */
+  if (to === trFacingWall() && TR.edge && !document.getElementById('tr-companion').checked) {
+    const edgeValue = to === 'R' ? MAX_COORD : 0;
+    TR.drift.push(Math.abs(edgeValue - TR.edge.est));
+  }
+  trShowCalibration();
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+}
+
+function trSuggestion() {
+  const result = {};
+  if (TR.sweeps.length >= 2) {
+    const units = median(TR.sweeps.map(s => s.units));
+    result.scale = Math.max(32, Math.min(4096, Math.round(MAX_COORD * 256 / units)));
+  }
+  if (TR.drift.length >= 3) {
+    const p90 = percentile(TR.drift, 0.9);
+    result.zone = Math.max(500, Math.min(8000, Math.ceil(p90 * 1.2 / 100) * 100));
+  }
+  return result;
+}
+
+function trShowCalibration() {
+  const lines = [];
+  TR.sweeps.slice(-8).forEach((s, i) => lines.push(`sweep ${i + 1}: ${s.units} units in ${s.ms} ms`));
+
+  const s = trSuggestion();
+  const p = trParams();
+  if (TR.sweeps.length) {
+    const units = TR.sweeps.map(x => x.units);
+    const spread = Math.round((Math.max(...units) / Math.min(...units) - 1) * 100);
+    lines.push(`median ${median(units)} units per screen width, spread ${spread}% between fast and slow sweeps`);
+  }
+  if (s.scale)
+    lines.push(`suggested Position Scale: ${s.scale} (now ${p.scale})`);
+  if (TR.drift.length)
+    lines.push(`estimate error at the facing wall: median ${median(TR.drift)}, worst ${Math.max(...TR.drift)} (${TR.drift.length} hits)`);
+  if (s.zone)
+    lines.push(`suggested Edge Zone Width: ${s.zone} (now ${p.zone})`);
+  if (!lines.length)
+    lines.push('No sweeps yet.');
+
+  const text = lines.join('\n');
+  document.getElementById('tr-cal').textContent = text;
+  document.getElementById('tr-overlay-cal').textContent = text;
+}
+
+function trResetCalibration() {
+  TR.sweeps = [];
+  TR.drift = [];
+  trShowCalibration();
+}
+
+async function trApplyCalibration() {
+  const s = trSuggestion();
+  const updates = [[trKey(16), s.scale], [trKey(17), s.zone]].filter(([, v]) => v);
+
+  if (!updates.length) {
+    alert('Do at least two full sweeps first (and three hits on the facing wall for the zone).');
+    return;
+  }
+
+  for (const [key, value] of updates) {
+    const element = document.querySelector(`[data-key="${key}"]`);
+    element.value = value;
+    await valueChangedHandler(element);
+  }
+  await sendReport(packetType.saveConfigMsg, [], true);
+
+  /* New scale changes the estimate error, measure again */
+  TR.drift = [];
+  trShowCalibration();
+}
+
+/* Act as a companion app: report the real cursor so DeskHop knows exactly where the edge is */
+async function trSendHint(heartbeat) {
+  if (!document.getElementById('tr-companion').checked || TR.real === null)
+    return;
+  if (document.fullscreenElement !== document.getElementById('tr-overlay'))
+    return;
+
+  const now = performance.now();
+  if (!heartbeat && now - TR.lastHint < 15)
+    return;
+  /* Only while the cursor is actually moving on this PC, otherwise let the hint expire */
+  if (now - TR.lastMove > 1000)
+    return;
+  TR.lastHint = now;
+
+  const flags = HINT_X_VALID | (TR.wall === trFacingWall() ? HINT_AT_EDGE : 0);
+  const x = TR.real;
+  const ttl = 25;  /* x 10 ms */
+  await sendReport(packetType.hostCursorMsg, [x & 0xff, x >> 8, 0, 0, flags, 0, 0, ttl]);
+}
+
+document.addEventListener('mousemove', trOnMove);
+setInterval(() => trSendHint(true), 100);
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) {
+    document.getElementById('tr-overlay').style.display = '';
+    TR.real = null;
+    TR.wall = null;
+    TR.stroke = null;
+    trRender();
+  }
+});
+window.addEventListener('beforeunload', () => {
+  if (TR.live) {
+    TR.live = false;
+    trSubscribe();
+  }
+});

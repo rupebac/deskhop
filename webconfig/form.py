@@ -24,6 +24,10 @@ SHORTCUTS = {
 STATUS_ = [
     FormField(78, "Running FW version", None, {}, "uint16", elem="fw_version"),
     FormField(79, "Running FW checksum", None, {}, "uint32", elem="hex_info"),
+    FormField(86, "This PC is output (0 = A, 1 = B)", None, {}, "uint8", elem="readonly"),
+    FormField(87, "Active output", None, {}, "uint8", elem="readonly"),
+    FormField(88, "Gaming mode", None, {}, "uint8", elem="readonly"),
+    FormField(89, "Host API version", None, {}, "uint8", elem="readonly"),
 ]
 
 CONFIG_ = [

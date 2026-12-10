@@ -130,6 +130,64 @@
         </div>
 
       </div>
+      <div class="row online" id="transitions">
+        <div class="column">
+          <h3>Screen Transitions</h3>
+          <p class="hint">
+            Live view of how DeskHop decides to switch PCs. Run this page on each PC to tune that PC's output.
+            <b>Dry run</b> reports switches instead of doing them, so you can test pushes without leaving this PC.
+          </p>
+
+          <div class="tr-controls">
+            <label><input type="checkbox" id="tr-live" onchange="trToggleLive()"> Live view</label>
+            <label><input type="checkbox" id="tr-dry" onchange="trSubscribe()"> Dry run</label>
+            <label><input type="checkbox" id="tr-companion"> Act as companion (full screen only)</label>
+            <button class="button button-outline" onclick="trFullscreen()">Full screen calibration</button>
+          </div>
+
+          <div id="tr-status" class="tr-status">Not connected</div>
+
+          <div class="tr-strip" id="tr-strip">
+            <div class="tr-zone" id="tr-zone"></div>
+            <div class="tr-marker tr-est" id="tr-est" title="DeskHop estimate"></div>
+            <div class="tr-marker tr-real" id="tr-real" title="Real cursor (full screen only)"></div>
+          </div>
+          <div class="tr-legend"><span class="tr-dot tr-est"></span> DeskHop estimate
+            <span class="tr-dot tr-real"></span> real cursor
+            <span class="tr-dot tr-zone-dot"></span> edge zone (facing the other PC)</div>
+
+          <div class="tr-meter-row">
+            <span class="tr-meter-label">Push (anywhere)</span>
+            <div class="tr-meter"><div id="tr-push"></div></div><span id="tr-push-num" class="tr-num"></span>
+          </div>
+          <div class="tr-meter-row">
+            <span class="tr-meter-label">Push at edge</span>
+            <div class="tr-meter"><div id="tr-pressure"></div></div><span id="tr-pressure-num" class="tr-num"></span>
+          </div>
+
+          <h4>Calibration</h4>
+          <p class="hint">
+            In full screen, sweep the cursor from wall to wall a few times at your normal speed, stopping at each wall.
+            Every full sweep measures this PC's screen width in DeskHop units, including your OS pointer acceleration.
+            Hitting the wall facing the other PC also measures how far off the estimate was.
+          </p>
+          <div id="tr-cal" class="tr-cal">No sweeps yet.</div>
+          <button class="button button-outline" onclick="trApplyCalibration()">Apply to this PC's output</button>
+          <button class="button button-clear" onclick="trResetCalibration()">Reset</button>
+
+          <h4>Events</h4>
+          <ul id="tr-events" class="tr-events"></ul>
+        </div>
+      </div>
+
+      <div id="tr-overlay" class="tr-overlay">
+        <div class="tr-overlay-text">
+          <h3>Sweep wall to wall</h3>
+          <p>Move the cursor all the way to one side, then across to the other side and stop at the wall. Repeat a few times, slow and fast.<br />
+          Then push into the wall facing the other PC to test switching (enable Dry run to stay here). Press Esc when done.</p>
+          <p id="tr-overlay-cal"></p>
+        </div>
+      </div>
     </div>
     </section>
   </main>

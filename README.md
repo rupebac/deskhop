@@ -281,6 +281,8 @@ The configuration interface is always available, so you don't need to reboot int
 1. Click connect and pick the "DeskHop Switch" device (`1209:c000`). Changes apply as soon as you change a field, on both boards.
 1. Click save to keep them across reboots. "Exit" just disconnects the page; nothing reboots.
 
+The **Screen Transitions** panel shows live how DeskHop decides to switch PCs: its cursor estimate, the edge zone, and how close a push is to switching. In full screen it calibrates the Position Scale and Edge Zone Width from a few wall-to-wall sweeps, using your OS's real pointer acceleration. "Dry run" reports switches instead of doing them, and "Act as companion" sends the same cursor hints a host companion app would (see [docs/host-protocol.md](docs/host-protocol.md)).
+
 A few settings only apply later: the boot protocol and port options take effect when you re-plug the keyboard/mouse into DeskHop, and "Start in Gaming Mode" at the next boot. On Linux, Chromium needs access to the hidraw device, see the udev rule below.
 
 Firmware 0.74 changes the USB layout (third HID interface, `bcdDevice` 0x0101). Flash one board; the other one updates itself over the serial link.
