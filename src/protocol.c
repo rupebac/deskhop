@@ -44,6 +44,7 @@ const field_map_t api_field_map[] = {
     { 28, false, UINT16, 2, offsetof(device_t, config.output[0].gaming_edge_push) },
     { 29, false, UINT8 , 1, offsetof(device_t, config.output[0].gaming_edge_assist) },
     { 30, false, UINT16, 2, offsetof(device_t, config.output[0].gaming_edge_scale_slow_q8) },
+    { 32, false, UINT16, 2, offsetof(device_t, config.gaming_edge_aspect_q8[0]) },
     { 31, false, UINT16, 2, offsetof(device_t, config.output[0].gaming_edge_scale_fast_q8) },
 
     /* Output B */
@@ -71,6 +72,7 @@ const field_map_t api_field_map[] = {
     { 58, false, UINT16, 2, offsetof(device_t, config.output[1].gaming_edge_push) },
     { 59, false, UINT8 , 1, offsetof(device_t, config.output[1].gaming_edge_assist) },
     { 60, false, UINT16, 2, offsetof(device_t, config.output[1].gaming_edge_scale_slow_q8) },
+    { 62, false, UINT16, 2, offsetof(device_t, config.gaming_edge_aspect_q8[1]) },
     { 61, false, UINT16, 2, offsetof(device_t, config.output[1].gaming_edge_scale_fast_q8) },
 
     /* Common config */

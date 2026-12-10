@@ -38,13 +38,15 @@ void gaming_edge_reset(gaming_edge_state_t *edge) {
     /* A mode toggle during a switch cooldown must still respect its deadline. */
     *edge = (gaming_edge_state_t){
         .est_x = MAX_SCREEN_COORD / 2,
+        .est_y = MAX_SCREEN_COORD / 2,
         .cooldown_until_us = edge->cooldown_until_us,
     };
 }
 
-void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t now_us) {
+void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, int32_t entry_y, uint64_t now_us) {
     *edge = (gaming_edge_state_t){
         .est_x = entry_x,
+        .est_y = entry_y,
         .last_report_us = now_us,
         .cooldown_until_us = now_us + GAMING_EDGE_COOLDOWN_MS * 1000,
     };
@@ -99,6 +101,29 @@ static float estimate_position(gaming_edge_state_t *edge, int32_t dx, float scal
     edge->fraction_q8 = x_q8 % 256;
 
     return scale_q8 > 0 ? (float)(wanted - x_q8) / scale_q8 : 0;
+}
+
+static int32_t clamp_coord(int64_t v) {
+    return v < MIN_SCREEN_COORD ? MIN_SCREEN_COORD : v > MAX_SCREEN_COORD ? MAX_SCREEN_COORD : (int32_t)v;
+}
+
+void gaming_edge_anchor_y(gaming_edge_state_t *edge, int32_t y) {
+    edge->est_y = clamp_coord(y);
+    edge->fraction_y_q8 = 0;
+}
+
+void gaming_edge_track_y(gaming_edge_state_t *edge, const output_t *output, int32_t dy, uint16_t aspect_q8) {
+    float aspect = (aspect_q8 ? aspect_q8 : GAMING_EDGE_DEFAULT_ASPECT_Q8) / 256.0f;
+    float scale  = scale_at_speed(output, edge->speed_weights) * aspect;
+    int64_t y_q8 = (int64_t)edge->est_y * 256 + edge->fraction_y_q8 + (int64_t)lroundf((float)dy * scale);
+
+    /* Clamping at the top and bottom is the re-sync, like the walls horizontally */
+    if (y_q8 < MIN_SCREEN_COORD * 256)
+        y_q8 = MIN_SCREEN_COORD * 256;
+    if (y_q8 > MAX_SCREEN_COORD * 256)
+        y_q8 = MAX_SCREEN_COORD * 256;
+    edge->est_y = y_q8 / 256;
+    edge->fraction_y_q8 = y_q8 % 256;
 }
 
 /* Raw movement units for one full screen width at medium speed */

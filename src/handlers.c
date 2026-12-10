@@ -27,7 +27,7 @@ void output_toggle_hotkey_handler(device_t *state, hid_keyboard_report_t *report
     } else {
         set_active_output(state, 1 - state->active_output);
         send_value(state->active_output, OUTPUT_SELECT_MSG);
-        gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
+        gaming_edge_switched(&state->gaming_edge, state->pointer_x, state->pointer_y, time_us_64());
     }
 };
 
@@ -49,6 +49,11 @@ void _screensaver_set(device_t *state, uint8_t value) {
 /* This key combo records switch y top coordinate for different-size monitors  */
 void screen_border_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
     border_size_t *border = &state->config.output[state->active_output].border;
+
+    /* In gaming mode the calibrated height estimate is the best guess, if the mouse is on this board */
+    if (state->gaming_mode && time_us_64() - state->gaming_edge.last_report_us < 10 * 1000000)
+        state->pointer_y = state->gaming_edge.est_y;
+
     if (CURRENT_BOARD_IS_ACTIVE_OUTPUT) {
         _get_border_position(state, border);
         save_config(state);
@@ -138,8 +143,10 @@ void switchlock_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
 /* Leaving absolute mode, pointer_x is the real cursor position, so start the estimate there. */
 static void reset_gaming_edge(device_t *state, bool entering_gaming) {
     gaming_edge_reset(&state->gaming_edge);
-    if (entering_gaming && !state->relative_mouse)
+    if (entering_gaming && !state->relative_mouse) {
         state->gaming_edge.est_x = state->pointer_x;
+        state->gaming_edge.est_y = state->pointer_y;
+    }
 }
 
 void toggle_gaming_mode_handler(device_t *state, hid_keyboard_report_t *report) {
@@ -274,7 +281,7 @@ void handle_output_select_msg(uart_packet_t *packet, device_t *state) {
     if (state->active_output != packet->data[0]) {
         const output_t *old = &state->config.output[state->active_output];
         int32_t entry_x = old->pos == LEFT ? MIN_SCREEN_COORD : MAX_SCREEN_COORD;
-        gaming_edge_switched(&state->gaming_edge, entry_x, time_us_64());
+        gaming_edge_switched(&state->gaming_edge, entry_x, state->pointer_y, time_us_64());
         state->active_output = packet->data[0];
     }
     if (state->tud_connected)

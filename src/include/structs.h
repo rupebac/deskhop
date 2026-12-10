@@ -86,7 +86,9 @@ typedef struct {
     uint8_t gaming_entry_sync;
 
     output_t output[NUM_SCREENS];
-    uint32_t _reserved;
+    /* Screen width / height per output, Q8 (0 = 16:9). Uses the former 4 reserved bytes, so the
+       config layout and version don't change. Vertical cursor estimate = horizontal scale x this. */
+    uint16_t gaming_edge_aspect_q8[NUM_SCREENS];
 
     // Keep checksum at the end of the struct
     uint32_t checksum;

@@ -152,10 +152,13 @@ void switch_to_another_pc(device_t *state, enum screen_pos_e direction) {
     uint8_t output_to = 1 - state->active_output;
     uint8_t *mouse_park_pos = &state->config.output[state->active_output].mouse_park_pos;
 
-    /* In gaming mode, use the real height when a host helper reported it (before parking uses it) */
+    /* In gaming mode the height comes from a host helper if it reported one, otherwise from the
+       calibrated vertical estimate (before parking uses it) */
     int16_t host_y;
     if (state->gaming_mode && host_hint_y(state, time_us_64(), state->active_output, &host_y))
         state->pointer_y = host_y;
+    else if (state->gaming_mode)
+        state->pointer_y = state->gaming_edge.est_y;
 
     int16_t mouse_y = (*mouse_park_pos == 0) ? MIN_SCREEN_COORD : /* Top */
                       (*mouse_park_pos == 1) ? MAX_SCREEN_COORD : /* Bottom */
@@ -179,7 +182,7 @@ void switch_to_another_pc(device_t *state, enum screen_pos_e direction) {
     /* Queue arrival before the peer can route its own relative mouse to the new host. */
     send_value(output_to, OUTPUT_SELECT_MSG);
     uint8_t reason = state->gaming_mode ? state->gaming_edge.last_fire : GAMING_FIRE_NONE;
-    gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
+    gaming_edge_switched(&state->gaming_edge, state->pointer_x, state->pointer_y, time_us_64());
     telemetry_event(state, TELEMETRY_EV_SWITCHED, reason, direction);
 }
 
@@ -374,8 +377,10 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     int32_t edge_dx = gaming ? values.move_x * GAMING_EDGE_UNITS_PER_COUNT : offset_x;
     int32_t edge_dy = gaming ? values.move_y * GAMING_EDGE_UNITS_PER_COUNT : offset_y;
 
-    if (gaming)
+    if (gaming) {
         switch_direction = check_gaming_edge_switch(state, edge_dx, edge_dy, now_us);
+        gaming_edge_track_y(&state->gaming_edge, current, edge_dy, state->config.gaming_edge_aspect_q8[state->active_output]);
+    }
     telemetry_mouse(state, edge_dx, edge_dy, now_us);
 
     /* Create the report for the output PC based on the updated values */

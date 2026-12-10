@@ -6,6 +6,9 @@
 
 #define GAMING_EDGE_COOLDOWN_MS 200
 
+/* Screen width / height used while an output's aspect isn't calibrated: 16:9 in Q8 */
+#define GAMING_EDGE_DEFAULT_ASPECT_Q8 455
+
 /* The anywhere-on-screen gesture needs at least this many screen widths of push */
 #define GAMING_GESTURE_SCREENS 1.25f
 
@@ -40,6 +43,8 @@ enum gaming_edge_fire_e {
 typedef struct {
     int32_t est_x;
     int16_t fraction_q8;
+    int32_t est_y;          // Vertical estimate, for the height the cursor arrives at on the other PC
+    int16_t fraction_y_q8;
     float push;
     float pressure;
     float vert;
@@ -58,7 +63,12 @@ void gaming_edge_start_calibration(gaming_edge_state_t *edge, uint64_t now_us);
 uint16_t gaming_edge_finish_calibration(gaming_edge_state_t *edge, uint64_t now_us);
 
 void gaming_edge_reset(gaming_edge_state_t *edge);
-void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t now_us);
+void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, int32_t entry_y, uint64_t now_us);
+
+/* Follow the cursor height: the same speed-aware scale as horizontally (pointer acceleration is
+   the same both ways), times the screen's width/height (Q8, 0 = 16:9). Call after gaming_edge_update. */
+void gaming_edge_track_y(gaming_edge_state_t *edge, const output_t *output, int32_t dy, uint16_t aspect_q8);
+void gaming_edge_anchor_y(gaming_edge_state_t *edge, int32_t y);
 /* Split a report's speed (counts per ms) over the slow/mid/fast scale points, weights sum to 1 */
 void gaming_edge_speed_weights(float speed, float weights[GAMING_EDGE_SPEED_KNOTS]);
 

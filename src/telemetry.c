@@ -108,6 +108,8 @@ void host_hint_apply_anchor(device_t *state, uint64_t now_us) {
 
     if (fresh && (hint.flags & HOST_CURSOR_X_VALID))
         gaming_edge_anchor(&state->gaming_edge, hint.x);
+    if (fresh && (hint.flags & HOST_CURSOR_Y_VALID))
+        gaming_edge_anchor_y(&state->gaming_edge, hint.y);
 }
 
 static uint8_t edge_flags(device_t *state, uint64_t now_us) {

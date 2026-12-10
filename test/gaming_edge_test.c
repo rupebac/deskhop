@@ -118,7 +118,7 @@ static void walls_and_guards(void) {
     for (int i = 0; i < 8; i++)
         gaming_edge_update(&edge, &output, 2 + i, 1, 0, false, NULL);
     assert(edge.est_x == 1);
-    gaming_edge_switched(&edge, MAX_SCREEN_COORD, 10);
+    gaming_edge_switched(&edge, MAX_SCREEN_COORD, MAX_SCREEN_COORD / 2, 10);
     assert(gaming_edge_update(&edge, &output, 200009, 30000, 0, true, NULL) == NONE);
     assert(edge.push == 0 && edge.pressure == 0 && edge.vert == 0);
     assert(gaming_edge_update(&edge, &output, 200010, 2000, 0, true, NULL) == RIGHT);
@@ -165,7 +165,7 @@ static void calibration_timeout(void) {
     assert(gaming_edge_finish_calibration(&edge, 20000500) == 0);
     assert(gaming_edge_update(&edge, &left_pc, 20000501, 50000, 0, true, NULL) == RIGHT);
     gaming_edge_start_calibration(&edge, 20001000);
-    gaming_edge_switched(&edge, 0, 20001100);
+    gaming_edge_switched(&edge, 0, MAX_SCREEN_COORD / 2, 20001100);
     assert(!gaming_edge_calibrating(&edge, 20001100));
 }
 
@@ -249,6 +249,36 @@ static void speed_curve(void) {
     assert(edge.est_x - start == 256);
 }
 
+static void vertical_estimate(void) {
+    output_t output = left_pc;
+    gaming_edge_state_t edge = {0};
+    gaming_edge_reset(&edge);
+    assert(edge.est_y == MAX_SCREEN_COORD / 2);
+
+    /* 16:10 screen (aspect 410/256 = 1.6): 100 counts down at medium speed (4 counts per ms) move
+       100 * 16 units * 1.0 scale * 1.6 = 2562 */
+    output.gaming_edge_scale_q8 = 256;
+    gaming_edge_update(&edge, &output, 1000, 0, 4 * 16, false, NULL);
+    edge.est_y = 10000;
+    edge.fraction_y_q8 = 0;
+    gaming_edge_track_y(&edge, &output, 100 * 16, 410);
+    assert(edge.est_y == 10000 + 2562);
+
+    /* Uncalibrated aspect falls back to 16:9 */
+    edge.est_y = 10000;
+    edge.fraction_y_q8 = 0;
+    gaming_edge_track_y(&edge, &output, 100 * 16, 0);
+    assert(edge.est_y == 10000 + 2843);
+
+    /* Clamps at the top and bottom, and switching sets the arrival height */
+    gaming_edge_track_y(&edge, &output, -1000000, 0);
+    assert(edge.est_y == MIN_SCREEN_COORD);
+    gaming_edge_switched(&edge, 0, 20000, 5000);
+    assert(edge.est_x == 0 && edge.est_y == 20000);
+    gaming_edge_anchor_y(&edge, 99999);
+    assert(edge.est_y == MAX_SCREEN_COORD);
+}
+
 #define RUN(test) do { test(); puts("PASS " #test); } while (0)
 
 int main(void) {
@@ -265,5 +295,6 @@ int main(void) {
     RUN(host_hints);
     RUN(fire_reasons);
     RUN(speed_curve);
+    RUN(vertical_estimate);
     return 0;
 }
