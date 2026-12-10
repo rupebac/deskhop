@@ -78,6 +78,10 @@ void gaming_edge_anchor_y(gaming_edge_state_t *edge, int32_t y);
 /* Split a report's speed (counts per ms) over the slow/mid/fast scale points, weights sum to 1 */
 void gaming_edge_speed_weights(float speed, float weights[GAMING_EDGE_SPEED_KNOTS]);
 
+/* Height y on the output with border `from` mapped to the output with border `to` (borders as in
+   border_size_t: whichever is not identity describes the other screen in its own coordinates) */
+int32_t gaming_map_height(int32_t y, const border_size_t *from, const border_size_t *to);
+
 /* Re-anchor the estimate to a position the host reported */
 void gaming_edge_anchor(gaming_edge_state_t *edge, int32_t x);
 

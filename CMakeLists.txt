@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.6)
 ## Version Configuration.
 ## Define e.g. 0.72 as major 0 and minor 72
 set(VERSION_MAJOR 0)
-set(VERSION_MINOR 81)
+set(VERSION_MINOR 82)
 
 ## Release Type Selection
 option(DH_DEBUG "Build a debug version" OFF)
@@ -108,6 +108,7 @@ set(DISK_BIN "${CMAKE_CURRENT_LIST_DIR}/disk/disk.img")
 set_property(SOURCE ${DISK_ASM} APPEND PROPERTY COMPILE_OPTIONS "-x" "assembler-with-cpp")
 
 add_executable(${binary} ${DISK_ASM})
+set_property(SOURCE ${DISK_ASM} APPEND PROPERTY OBJECT_DEPENDS "${DISK_BIN}")
 
 target_sources(${binary} PUBLIC ${COMMON_SOURCES})
 target_compile_definitions(${binary} 

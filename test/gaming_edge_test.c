@@ -306,6 +306,48 @@ static void vertical_estimate(void) {
     assert(edge.est_y == MAX_SCREEN_COORD);
 }
 
+static void height_mapping(void) {
+    const border_size_t full = {0, MAX_SCREEN_COORD};
+
+    /* Taller side holds the other screen's span (the old upstream case, and this desk) */
+    const border_size_t taller = {11989, 31963};
+    assert(gaming_map_height(0, &full, &taller) == 11989);              /* other -> taller */
+    assert(gaming_map_height(MAX_SCREEN_COORD, &full, &taller) == 31963);
+    assert(gaming_map_height(16383, &full, &taller) == 21975);
+    assert(gaming_map_height(11989, &taller, &full) == 0);              /* taller -> other */
+    assert(gaming_map_height(31963, &taller, &full) == MAX_SCREEN_COORD);
+    assert(gaming_map_height(5000, &taller, &full) == 0);               /* above it: clamps */
+    assert(gaming_map_height(21975, &taller, &full) == 16381);   /* integer rounding, round trip within 2 */
+
+    /* Same size, other screen mounted 25% lower: its span runs past our bottom */
+    const border_size_t offset = {8192, 8192 + MAX_SCREEN_COORD};
+    assert(gaming_map_height(0, &full, &offset) == 8192);
+    assert(gaming_map_height(MAX_SCREEN_COORD, &full, &offset) == MAX_SCREEN_COORD);  /* clamps */
+    assert(gaming_map_height(8192, &offset, &full) == 0);
+    assert(gaming_map_height(MAX_SCREEN_COORD, &offset, &full) == MAX_SCREEN_COORD - 8192);
+
+    /* Shorter side holding it: the other screen reaches beyond both ends */
+    const border_size_t shorter = {-10000, MAX_SCREEN_COORD + 10000};
+    assert(gaming_map_height(16383, &shorter, &full) == 16383);
+    assert(gaming_map_height(0, &shorter, &full) == 6209);    /* 10000 / 52767 of the other screen */
+
+    /* Identity and incomplete leave heights unchanged */
+    assert(gaming_map_height(1234, &full, &full) == 1234);
+    const border_size_t partial = {5000, BORDER_INCOMPLETE};
+    assert(gaming_map_height(1234, &full, &partial) == 1234);
+    assert(gaming_map_height(1234, &partial, &taller) == 1234);
+
+    /* The hotkey and older configs can leave in-range marks on both outputs. */
+    const border_size_t old_other = {3000, 30000};
+    assert(gaming_map_height(0, &old_other, &taller) == 11989);
+    assert(gaming_map_height(31963, &taller, &old_other) == MAX_SCREEN_COORD);
+
+    /* The full signed config field must be safe even outside a realistic measurement. */
+    const border_size_t extreme = {INT32_MIN + 1, INT32_MAX};
+    assert(gaming_map_height(0, &extreme, &full) == 16383);
+    assert(gaming_map_height(MAX_SCREEN_COORD, &full, &extreme) == MAX_SCREEN_COORD);
+}
+
 #define RUN(test) do { test(); puts("PASS " #test); } while (0)
 
 int main(void) {
@@ -324,5 +366,6 @@ int main(void) {
     RUN(speed_curve);
     RUN(vertical_estimate);
     RUN(no_speed_spike);
+    RUN(height_mapping);
     return 0;
 }

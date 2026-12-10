@@ -126,6 +126,36 @@ void gaming_edge_track_y(gaming_edge_state_t *edge, const output_t *output, int3
     edge->fraction_y_q8 = y_q8 % 256;
 }
 
+static bool border_is_incomplete(const border_size_t *border) {
+    return border->top == BORDER_INCOMPLETE || border->bottom == BORDER_INCOMPLETE;
+}
+
+int32_t gaming_map_height(int32_t y, const border_size_t *from, const border_size_t *to) {
+    if (border_is_incomplete(from) || border_is_incomplete(to))
+        return clamp_coord(y);
+
+    const int64_t from_span = (int64_t)from->bottom - from->top;
+    const int64_t to_span = (int64_t)to->bottom - to->top;
+    const bool from_extended = from_span > 0 && (from->top < MIN_SCREEN_COORD || from->bottom > MAX_SCREEN_COORD);
+    const bool to_extended = to_span > 0 && (to->top < MIN_SCREEN_COORD || to->bottom > MAX_SCREEN_COORD);
+
+    /* A signed range belongs to the output with the offset calibration. Older configurations
+       could have in-range marks on both outputs, in which case the shorter span wins. */
+    if (from_extended != to_extended) {
+        if (from_extended)
+            return clamp_coord(((int64_t)y - from->top) * MAX_SCREEN_COORD / from_span);
+        return clamp_coord(to->top + to_span * clamp_coord(y) / MAX_SCREEN_COORD);
+    }
+
+    const int64_t from_size = from_span > 0 ? from_span : MAX_SCREEN_COORD;
+    const int64_t to_size = to_span > 0 ? to_span : MAX_SCREEN_COORD;
+    if (from_size < to_size)
+        return clamp_coord(((int64_t)y - from->top) * MAX_SCREEN_COORD / from_size);
+    if (to_size < from_size)
+        return clamp_coord(to->top + to_size * clamp_coord(y) / MAX_SCREEN_COORD);
+    return clamp_coord(y);
+}
+
 /* Raw movement units for one full screen width at medium speed */
 static float screen_units(const output_t *output) {
     return output->gaming_edge_scale_q8 ? (float)MAX_SCREEN_COORD * 256 / output->gaming_edge_scale_q8 : 0;

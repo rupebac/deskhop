@@ -2476,6 +2476,7 @@ img {
             <button class="button button-outline" id="tr-wiz-skip" onclick="trWizSkip()">Skip</button>
             <button class="button button-outline" id="tr-wiz-again" onclick="trWizStart()">Again</button>
             <button class="button" id="tr-wiz-align" onclick="trAlignStart()">Line up heights</button>
+            <button class="button" id="tr-align-continue" onclick="trAlignContinue()">Continue here</button>
             <button class="button button-clear" id="tr-wiz-close" onclick="document.exitFullscreen()">Close</button>
           </div>
         </div>
@@ -2688,6 +2689,8 @@ async function handleInputReport(event) {
 
   var key = data[3];
   updateElement(key, event);
+  if (data[2] === packetType.getValMsg)
+    trAlignConfigReceived(key, event.data);
 }
 
 const configModeProductId = 0x107c;
@@ -2714,7 +2717,7 @@ async function rebootHandler() {
 /* Marks a field whose value on the boards is unknown after a failed write */
 const unknownValue = '\u0000unknown';
 
-async function valueChangedHandler(element) {
+async function valueChangedHandler(element, showError = true) {
   var key = element.getAttribute('data-key');
   var dataType = element.getAttribute('data-type');
 
@@ -2736,7 +2739,8 @@ async function valueChangedHandler(element) {
     if (!sent) {
       element.setAttribute('fetched-value', unknownValue);
       element.classList.add('unsaved');
-      alert('Could not send this change to DeskHop. Check the connection, then change the field or click Save to retry.');
+      if (showError)
+        alert('Could not send this change to DeskHop. Check the connection, then change the field or click Save to retry.');
       return false;
     }
 
@@ -3401,7 +3405,7 @@ function trWizStart() {
 }
 
 function trWizHideButtons() {
-  for (const id of ['tr-wiz-apply', 'tr-wiz-again', 'tr-wiz-skip', 'tr-wiz-align'])
+  for (const id of ['tr-wiz-apply', 'tr-wiz-again', 'tr-wiz-skip', 'tr-wiz-align', 'tr-align-continue'])
     el(id).style.display = 'none';
 }
 
@@ -3557,42 +3561,108 @@ async function trWizApply() {
   if (!TR.wiz)
     return;
   TR.wiz.saved = `Saved ${saved} on both boards.<br /><br />` +
-    'Optional next step on the PC with the <b>taller</b> screen(s): <b>Line up heights</b>, so the cursor ' +
-    'arrives on the other PC at the height it left. Otherwise click Close.';
+    'Use <b>Line up heights</b> to match the cursor’s arrival height across the two desktops.';
   trWizRender();
 }
 
-/* ---------- Line up heights with the other PC (border calibration) ----------
-   Uses DeskHop's height estimate, streamed as POSITION telemetry, so it works on every monitor of
-   this PC even though the page is full screen on one. Space marks a height: the page keeps the
-   keyboard focus wherever the cursor is. Top first (pushed to the top to re-sync), then bottom. */
+/* ---------- Line up heights with the other PC ----------
+   One output stores the other desktop's top and bottom in its own coordinates. If one edge is
+   out of reach, the other PC supplies a matching height to finish the mapping. */
+const ALIGN_WALL = 300;
+const ALIGN_FIRMWARE = 182;  // 0.82
+const BORDER_INCOMPLETE = -2147483648;
+const ALIGN_FULL = {top: 0, bottom: MAX_COORD};
 
-const ALIGN_WALL = 300;  /* how close to the top/bottom counts as "pushed against it" */
-const ALIGN_TITLES = {top: 'Line up the top', bottom: 'Line up the bottom'};
+function trBorderKeys(role) {
+  return role === 1 ? [44, 45] : [14, 15];
+}
 
 function trAlignStart() {
-  /* Space must mark heights, not press the button that started this */
-  if (document.activeElement && document.activeElement.blur)
-    document.activeElement.blur();
+  document.activeElement?.blur();
   TR.wiz = null;
-  TR.align = {phase: 'top', synced: false, top: null, bottom: null};
   trWizHideButtons();
-  el('tr-wiz-meter').style.display = 'none';
-  el('tr-overlay-cal').style.display = 'none';
+  for (const id of ['tr-wiz-meter', 'tr-overlay-cal', 'tr-ghost', 'tr-wiz-wall'])
+    el(id).style.display = 'none';
   el('tr-wiz-steps').innerHTML = '';
-  el('tr-ghost').style.display = 'none';
-  el('tr-wiz-wall').style.display = 'none';
+
+  // The other PC may have saved marks since this page was connected.
+  const keys = [78, 86, ...trBorderKeys(0), ...trBorderKeys(1)];
+  const a = TR.align = {phase: 'loading', pending: new Set(keys), config: new Map()};
   trAlignRender();
+
+  const fail = () => {
+    if (TR.align === a && a.phase === 'loading')
+      trAlignFinish('Could not read the height settings', 'Close the guide, check the connection, and try again.');
+  };
+  setTimeout(fail, 2500);
+  (async () => {
+    for (const key of keys) {
+      if (TR.align !== a)
+        return;
+      if (!(await sendReport(packetType.getValMsg, [key]))) {
+        fail();
+        return;
+      }
+    }
+  })();
+}
+
+function trAlignConfigReceived(key, view) {
+  const a = TR.align;
+  if (!a || a.phase !== 'loading' || !a.pending.delete(key))
+    return;
+  const value = key === 78 ? view.getUint16(4, true) : key === 86 ? view.getUint8(4) : view.getInt32(4, true);
+  a.config.set(key, value);
+  if (a.pending.size)
+    return;
+
+  if (a.config.get(78) < ALIGN_FIRMWARE) {
+    trAlignFinish('Update DeskHop to use this guide', 'Line up heights requires firmware 0.82 or newer on both boards.');
+    return;
+  }
+  a.role = a.config.get(86);
+  if (a.role !== 0 && a.role !== 1) {
+    trAlignFinish('Could not identify this PC', 'Close the guide, check the connection, and try again.');
+    return;
+  }
+
+  const [topKey, bottomKey] = trBorderKeys(1 - a.role);
+  const top = a.config.get(topKey), bottom = a.config.get(bottomKey);
+  if ((top === BORDER_INCOMPLETE && bottom > 0 && bottom <= MAX_COORD) ||
+      (bottom === BORDER_INCOMPLETE && top >= 0 && top < MAX_COORD)) {
+    a.partial = {top, bottom};
+    a.phase = top === BORDER_INCOMPLETE ? 'top' : 'bottom';
+  } else {
+    a.phase = bottom > top && top !== BORDER_INCOMPLETE && (top !== 0 || bottom !== MAX_COORD) ? 'confirm' : 'top';
+  }
+  trAlignRender();
+}
+
+function trAlignContinue() {
+  const a = TR.align;
+  if (!a || a.saving)
+    return;
+  document.activeElement?.blur();
+  if (a.phase === 'confirm') {
+    a.phase = 'top';
+    trAlignRender();
+  } else if (a.phase === 'confirm-equal') {
+    trAlignStore(a, a.role, ALIGN_FULL, 'Heights lined up', 'Saved equal desktop heights. Close and try switching.');
+  }
+}
+
+function trAlignMeasuring(a) {
+  return a.phase === 'top' || a.phase === 'bottom';
 }
 
 function trAlignUpdate() {
   const a = TR.align;
-  if (!a || !TR.pos || a.phase === 'done')
+  if (!a || !trAlignMeasuring(a) || a.saving)
     return;
-  if (TR.pos.active === trRole()) {
-    if (a.phase === 'top' && TR.pos.y <= ALIGN_WALL)
-      a.synced = true;
-    if (a.phase === 'bottom' && TR.pos.y >= MAX_COORD - ALIGN_WALL)
+
+  if (TR.pos.active === a.role) {
+    const y = TR.pos.y;
+    if (a.phase === 'top' ? y <= ALIGN_WALL : y >= MAX_COORD - ALIGN_WALL)
       a.synced = true;
   }
   trAlignRender();
@@ -3600,86 +3670,163 @@ function trAlignUpdate() {
 
 function trAlignRender() {
   const a = TR.align;
-  if (!a)
-    return;
+  const measuring = trAlignMeasuring(a);
+  const equal = a.phase === 'confirm-equal';
+  const confirm = a.phase === 'confirm' || equal;
+  const here = TR.pos && TR.pos.active === a.role;
+  let title = '', guide = '', progress = '';
 
-  const here = TR.pos && TR.pos.active === trRole();
-  const y = TR.pos ? TR.pos.y : null;
-  let text = '', warning = '';
+  if (a.phase === 'loading') {
+    title = 'Reading height settings…';
+  } else if (a.phase === 'confirm') {
+    title = 'Already lined up from the other PC';
+    guide = `Output ${a.role ? 'A' : 'B'} holds the current alignment. Close to keep it. A new measurement here can replace it.`;
+  } else if (equal) {
+    title = 'Do the desktop edges match?';
+    guide = 'Both marks are at the limits of this desktop. If the tops and bottoms match, save equal heights. ' +
+            'If the other desktop extends past those limits, close and run <b>Line up heights</b> there.';
+  } else if (measuring) {
+    const top = a.phase === 'top';
+    const edge = top ? 'top' : 'bottom';
+    const screen = top ? 'highest' : 'lowest';
+    title = a.partial ? `Finish lining up the ${edge}` : `Line up the ${edge}`;
+    guide = a.synced
+      ? `Move the cursor level with the <b>${edge} of the other PC’s ${screen} screen</b>, then press <b>Space</b>.`
+      : `Push the cursor ${top ? 'up' : 'down'} against the <b>${edge} of this PC’s ${screen} screen</b> first.`;
+    if (!a.partial)
+      guide += `<br />If that edge on the other PC is ${top ? 'higher' : 'lower'} than this desktop, press <b>${top ? '↑' : '↓'}</b>.`;
+    if (here)
+      progress = `Height ${trHeightPercent(TR.pos.y)} of this desktop`;
+  } else {
+    title = a.title;
+    guide = a.result;
+  }
 
-  if (a.phase === 'top')
-    text = !a.synced
-      ? 'Push the cursor up against the <b>very top</b> of this PC\'s desktop (the top of your highest screen).'
-      : 'Now move down until the cursor is level with the <b>top edge of the other PC\'s screen</b>, then press <b>Space</b>.';
-  else if (a.phase === 'bottom')
-    text = !a.synced
-      ? 'Push the cursor down against the <b>very bottom</b> of this PC\'s desktop (the bottom of your lowest screen).'
-      : 'Now move up until the cursor is level with the <b>bottom edge of the other PC\'s screen</b>, then press <b>Space</b>.';
-  else
-    text = a.result;
+  el('tr-wiz-title').textContent = title;
+  el('tr-wiz-text').innerHTML = guide;
+  el('tr-wiz-progress').textContent = progress;
+  el('tr-wiz-warning').textContent = a.saving ? 'Saving heights…' :
+    a.warning || (measuring && !here ? 'Move the cursor back to this PC.' : '');
 
-  if (a.phase !== 'done' && !here)
-    warning = 'Move the cursor back to this PC.';
-
-  el('tr-wiz-title').textContent = a.phase === 'done' ? 'Heights lined up' : ALIGN_TITLES[a.phase];
-  el('tr-wiz-text').innerHTML = text;
-  el('tr-wiz-progress').innerHTML = a.phase === 'done' ? '' :
-    `height ${y === null ? '?' : Math.round(y / MAX_COORD * 100)}% of this desktop` +
-    (a.top !== null ? ` · top set at ${Math.round(a.top / MAX_COORD * 100)}%` : '');
-  el('tr-wiz-warning').textContent = warning;
+  const button = el('tr-align-continue');
+  button.style.display = confirm ? 'inline-block' : 'none';
+  button.textContent = equal ? 'Save equal heights' : 'Continue here';
+  button.disabled = a.saving;
 }
 
-async function trAlignMark() {
+function trHeightPercent(y) {
+  return `${Math.round(y * 100 / MAX_COORD)}%`;
+}
+
+function trAlignFinish(title, result) {
+  Object.assign(TR.align, {phase: 'done', title, result, warning: ''});
+  trAlignRender();
+}
+
+async function trAlignSave(role, border) {
+  const [top, bottom] = trBorderKeys(role);
+  const [otherTop, otherBottom] = trBorderKeys(1 - role);
+  const updates = [[top, border.top], [bottom, border.bottom]];
+  if (border.bottom === BORDER_INCOMPLETE)
+    updates.reverse();
+  updates.push([otherTop, 0], [otherBottom, MAX_COORD]);
+
+  for (const [key, value] of updates) {
+    const element = document.querySelector(`.api[data-key="${key}"]`);
+    if (!element)
+      return false;
+    element.value = value;
+    if (!(await valueChangedHandler(element, false)))
+      return false;
+  }
+  return sendReport(packetType.saveConfigMsg, [], true);
+}
+
+async function trAlignStore(a, role, border, title, result) {
+  a.saving = true;
+  trAlignRender();
+  const saved = await trAlignSave(role, border);
+  if (TR.align !== a)
+    return;
+  a.saving = false;
+  if (saved)
+    trAlignFinish(title, result);
+  else {
+    a.warning = 'Could not save heights. Check the connection and repeat the last mark or confirmation to retry.';
+    trAlignRender();
+  }
+}
+
+function trAlignCompleteOffset(a, y) {
+  const {top, bottom} = a.partial;
+  // A known edge and the opposite desktop's matching edge give two points on the line.
+  if (a.phase === 'top' && y > 0 && y < MAX_COORD)
+    return {top: Math.round(-bottom * y / (MAX_COORD - y)), bottom};
+  if (a.phase === 'bottom' && y > 0 && y < MAX_COORD)
+    return {top, bottom: Math.round(top + (MAX_COORD - top) * MAX_COORD / y)};
+  return null;
+}
+
+async function trAlignMark(key) {
   const a = TR.align;
-  if (!a || !a.synced || !TR.pos || TR.pos.active !== trRole())
+  if (!a || !trAlignMeasuring(a) || a.saving || !TR.pos || TR.pos.active !== a.role)
     return;
 
-  if (a.phase === 'top') {
-    a.top = TR.pos.y;
+  const top = a.phase === 'top';
+  const beyond = !a.partial && key === (top ? 'ArrowUp' : 'ArrowDown');
+  if (!beyond && (key !== 'Space' || !a.synced))
+    return;
+
+  a.warning = '';
+  const y = TR.pos.y;
+  if (a.partial) {
+    const border = trAlignCompleteOffset(a, y);
+    if (!border) {
+      a.warning = 'Mark the edge between this desktop’s top and bottom. Check that the desktops overlap vertically.';
+      trAlignRender();
+      return;
+    }
+    await trAlignStore(a, 1 - a.role, border, 'Heights lined up',
+      `This PC spans ${trHeightPercent(border.top)} to ${trHeightPercent(border.bottom)} of the other desktop. Close and try switching.`);
+    return;
+  }
+
+  if (top) {
+    a.top = beyond ? BORDER_INCOMPLETE : y;
     a.phase = 'bottom';
     a.synced = false;
     trAlignRender();
     return;
   }
 
-  a.bottom = TR.pos.y;
-  if (a.bottom <= a.top + 1000) {
-    a.phase = 'top';
-    a.synced = false;
-    a.top = a.bottom = null;
-    el('tr-wiz-warning').textContent = 'The bottom must be well below the top. Starting over.';
-    return;
+  const bottom = beyond ? BORDER_INCOMPLETE : y;
+  if (a.top === BORDER_INCOMPLETE && beyond) {
+    trAlignFinish('Run this on the other PC',
+      'The other desktop extends above and below this one. Close and run <b>Line up heights</b> there.');
+  } else if ((a.top === BORDER_INCOMPLETE && bottom === 0) || (beyond && a.top === MAX_COORD)) {
+    a.warning = 'Choose a mark where the desktops overlap vertically.';
+    trAlignRender();
+  } else if (a.top === BORDER_INCOMPLETE || beyond) {
+    await trAlignStore(a, a.role, {top: a.top, bottom}, 'Finish on the other PC',
+      'Open <b>Line up heights</b> on the other PC to mark the remaining edge. DeskHop maps heights 1:1 until you finish.');
+  } else if (bottom <= a.top) {
+    Object.assign(a, {phase: 'top', synced: false, warning: 'The bottom must be below the top. Mark both edges again.'});
+    trAlignRender();
+  } else if (a.top <= ALIGN_WALL && bottom >= MAX_COORD - ALIGN_WALL) {
+    a.phase = 'confirm-equal';
+    trAlignRender();
+  } else {
+    await trAlignStore(a, a.role, {top: a.top, bottom}, 'Heights lined up',
+      `The other desktop spans ${trHeightPercent(a.top)} to ${trHeightPercent(bottom)} of this desktop. Close and try switching.`);
   }
-
-  /* This PC's desktop is the taller one: the other PC's screen spans [top, bottom] here, and the
-     other PC maps its full height */
-  const other = trRole() === 1 ? 0 : 1;
-  const base = role => (role === 1 ? 40 : 10);
-  const updates = [[base(trRole()) + 4, a.top], [base(trRole()) + 5, a.bottom], [base(other) + 4, 0], [base(other) + 5, MAX_COORD]];
-
-  for (const [key, value] of updates) {
-    const element = document.querySelector(`[data-key="${key}"]`);
-    if (!element)
-      continue;
-    element.value = value;
-    if (!(await valueChangedHandler(element)))
-      return;
-  }
-  if (!(await sendReport(packetType.saveConfigMsg, [], true))) {
-    alert('Could not save to DeskHop. Check the connection and try again.');
-    return;
-  }
-
-  a.phase = 'done';
-  a.result = `Saved: the other PC's screen spans ${Math.round(a.top / MAX_COORD * 100)}% to ` +
-             `${Math.round(a.bottom / MAX_COORD * 100)}% of this desktop's height. Close and try switching.`;
-  trAlignRender();
 }
 
 document.addEventListener('keydown', event => {
-  if (TR.align && event.code === 'Space') {
+  if (TR.align && trAlignMeasuring(TR.align) && event.target?.tagName !== 'BUTTON' &&
+      ['Space', 'ArrowUp', 'ArrowDown'].includes(event.code)) {
     event.preventDefault();
-    trAlignMark();
+    if (!event.repeat)
+      trAlignMark(event.code);
   }
 });
   </script>

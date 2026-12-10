@@ -31,11 +31,16 @@ enum screen_pos_e {
     MIDDLE = 3,
 };
 
+/* Where the OTHER output's screen top and bottom are, in this output's 0..32767 height. They may
+   lie outside 0..32767 when the other screen reaches higher or lower than this one. One output
+   holds the alignment; the other keeps 0..32767 (identity). BORDER_INCOMPLETE marks an edge that
+   still has to be measured from the other PC. */
 typedef struct {
-    int top;    // When jumping from a smaller to a bigger screen, go to THIS top height
-    int bottom; // When jumping from a smaller to a bigger screen, go to THIS bottom
-                // height
+    int top;
+    int bottom;
 } border_size_t;
+
+#define BORDER_INCOMPLETE INT32_MIN
 
 typedef struct {
     uint8_t mode;
