@@ -711,6 +711,27 @@ function trResetCalibration() {
   trShowCalibration();
 }
 
+/* The area DeskHop's 0..32767 coordinates cover, in CSS pixels, and this screen's width */
+async function trDesktop() {
+  const screenWidth = window.innerWidth, screenHeight = window.innerHeight;
+  const single = {width: screenWidth, height: screenHeight, screenWidth};
+
+  if (!/Linux/i.test(navigator.userAgent) || /Android/i.test(navigator.userAgent) || !('getScreenDetails' in window))
+    return single;
+
+  try {
+    /* Window Management API, Chrome asks once for permission */
+    const details = await window.getScreenDetails();
+    const screens = details.screens;
+    const left = Math.min(...screens.map(s => s.left)), top = Math.min(...screens.map(s => s.top));
+    const right = Math.max(...screens.map(s => s.left + s.width)), bottom = Math.max(...screens.map(s => s.top + s.height));
+    return {width: right - left, height: bottom - top, screenWidth: details.currentScreen.width};
+  } catch (error) {
+    console.warn('Screen layout not available, using this screen only', error);
+    return single;
+  }
+}
+
 async function trApplyCalibration() {
   if (isNaN(trRole()) || isNaN(trParams().zone)) {
     alert('Read the settings from DeskHop first, so the page knows which output this PC is.');
@@ -721,8 +742,17 @@ async function trApplyCalibration() {
   /* Speed-aware curve when there's enough data, otherwise one scale (and a flat curve) */
   const scales = s.curve ? [[trKey(16), s.curve.mid], [trKey(20), s.curve.slow], [trKey(21), s.curve.fast]]
                : s.scale ? [[trKey(16), s.scale], [trKey(20), 0], [trKey(21), 0]] : [];
-  /* The screen's shape turns the horizontal scale into the vertical one (arrival height) */
-  const aspect = Math.round(window.innerWidth / window.innerHeight * 256);
+  /* DeskHop's coordinates span what an absolute mouse covers on this OS: on Linux (X11) the whole
+     desktop with all monitors, on macOS and Windows one screen. The sweeps measured one screen. */
+  const desk = await trDesktop();
+  const widthFactor = desk.screenWidth / desk.width;  /* < 1 when monitors sit side by side */
+  if (widthFactor !== 1)
+    for (const entry of scales)
+      if (entry[1])
+        entry[1] = clampScale(entry[1] * widthFactor);
+
+  /* The desktop's shape turns the horizontal scale into the vertical one (arrival height) */
+  const aspect = Math.round(desk.width / desk.height * 256);
   const updates = [...scales, ...(s.push ? [[trKey(18), s.push], [trKey(17), 0]] : []),
                    ...(scales.length && aspect > 0 ? [[trKey(22), aspect]] : [])];
 
