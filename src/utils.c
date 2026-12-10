@@ -205,8 +205,15 @@ bool validate_packet(uart_packet_t *packet) {
     uint8_t packet_type = packet->type;
 
     /* Proxied packets are encapsulated in the data field, but same rules apply */
-    if (packet->type == PROXY_PACKET_MSG)
+    if (packet->type == PROXY_PACKET_MSG) {
         packet_type = packet->data[0];
+
+        /* The other board dispatches the inner packet without validating it again, so a proxy
+           inside a proxy would reach any handler. Telemetry and cursor hints are relayed by the
+           firmware itself, which stamps their origin; proxying them would let a host forge it. */
+        if (packet_type == PROXY_PACKET_MSG || packet_type == TELEMETRY_SUB_MSG || packet_type == HOST_CURSOR_MSG)
+            return false;
+    }
 
     for (int i = 0; i < ARRAY_SIZE(ALLOWED_PACKETS); i++) {
         if (ALLOWED_PACKETS[i] == packet_type)
