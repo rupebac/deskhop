@@ -6,6 +6,9 @@
 
 #define GAMING_EDGE_COOLDOWN_MS 200
 
+/* The anywhere-on-screen gesture needs at least this many screen widths of push */
+#define GAMING_GESTURE_SCREENS 1.25f
+
 /* Gaming mode sends raw mouse counts to the host, so the edge estimate integrates raw counts too:
    DeskHop's own acceleration, speed and slow-mouse mode never reach the host and must not skew it.
    The fixed factor keeps the units close to the previous scaled ones (default speed is 16). */

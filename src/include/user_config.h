@@ -94,7 +94,7 @@
  * GAMING_EDGE_WINDOW_MS: decay time constant in milliseconds
  * GAMING_EDGE_MAX_VERTICAL: base vertical allowance, plus half the horizontal push
  * GAMING_EDGE_SCALE_Q8: position estimate scale (256 = one screen unit per movement unit)
- * GAMING_EDGE_ZONE: distance from the facing edge that enables the smaller push
+ * GAMING_EDGE_ZONE: tolerance before the estimated edge where any push counts (0 = only past it)
  * GAMING_EDGE_PUSH: accumulated movement needed to switch inside the zone
  */
 
@@ -102,7 +102,7 @@
 #define GAMING_EDGE_WINDOW_MS 1000
 #define GAMING_EDGE_MAX_VERTICAL 2000
 #define GAMING_EDGE_SCALE_Q8 256
-#define GAMING_EDGE_ZONE 1000
+#define GAMING_EDGE_ZONE 0 /* tolerance before the estimated edge; only needed if the estimate lags */
 #define GAMING_EDGE_PUSH 2000
 #define GAMING_EDGE_ASSIST 1
 #define GAMING_ENTRY_SYNC 1

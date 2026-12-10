@@ -15,15 +15,18 @@ static const output_t left_pc = {
 };
 
 static void slow_push(void) {
+    /* Small screen (scale 4096 = 2048 units wide), so the gesture needs 1.25 x 2048 = 2560 */
     output_t output = left_pc;
     output.gaming_edge_threshold = 800;
+    output.gaming_edge_scale_q8 = 4096;
+    output.gaming_edge_assist = 0;
     gaming_edge_state_t edge = {0};
     gaming_edge_reset(&edge);
     for (int i = 0; i < 80; i++) {
         uint64_t now = i * 50000;
-        enum screen_pos_e direction = gaming_edge_update(&edge, &output, now, 50, 0, true, NULL);
+        enum screen_pos_e direction = gaming_edge_update(&edge, &output, now, 200, 0, true, NULL);
         if (direction == RIGHT) {
-            assert(now > output.gaming_edge_window_ms * 1000);
+            assert(now > output.gaming_edge_window_ms * 500);
             return;
         }
         assert(direction == NONE);
@@ -35,6 +38,7 @@ static void slow_push(void) {
 static void pause_and_reverse(void) {
     output_t output = left_pc;
     output.gaming_edge_assist = 0;
+    output.gaming_edge_scale_q8 = 4096;
     gaming_edge_state_t edge = {0};
     assert(gaming_edge_update(&edge, &output, 0, 15000, 0, true, NULL) == NONE);
     assert(gaming_edge_update(&edge, &output, 200000, -1000, 0, true, NULL) == NONE);
@@ -51,15 +55,41 @@ static void diagonal(void) {
 }
 
 static void mid_screen_fallback(void) {
+    /* Gesture alone (no assist), on a small screen so the configured threshold dominates */
     output_t output = left_pc;
-    output.gaming_edge_scale_q8 = 32;
+    output.gaming_edge_assist = 0;
+    output.gaming_edge_scale_q8 = 4096;
     gaming_edge_state_t edge = {0};
     gaming_edge_reset(&edge);
-    assert(edge.est_x == 16383);
     assert(gaming_edge_update(&edge, &output, 0, 19999, 0, true, NULL) == NONE);
     assert(edge.pressure == 0);
     assert(gaming_edge_update(&edge, &output, 10, 2, 0, true, NULL) == RIGHT);
-    assert(edge.est_x < MAX_SCREEN_COORD - output.gaming_edge_zone);
+    assert(edge.last_fire == GAMING_FIRE_GESTURE);
+}
+
+/* Ordinary moves toward the other PC must not switch: less than 1.25 screens of push never fires
+   the gesture, and travel before the estimated edge doesn't count as push at the edge */
+static void ordinary_moves(void) {
+    output_t output = left_pc;
+    output.gaming_edge_zone = 0;
+    gaming_edge_state_t edge = {0};
+    gaming_edge_reset(&edge);
+
+    /* Gesture: a third of a screen quickly is just a move (assist off to isolate it) */
+    output.gaming_edge_assist = 0;
+    assert(gaming_edge_update(&edge, &output, 0, 12000, 0, true, NULL) == NONE);
+    assert(gaming_edge_update(&edge, &output, 1000, 12000, 0, true, NULL) == NONE);
+
+    /* Edge push: only what goes past the estimated edge counts */
+    output.gaming_edge_assist = 1;
+    gaming_edge_reset(&edge);
+    gaming_edge_anchor(&edge, 30000);
+    assert(gaming_edge_update(&edge, &output, 0, 2000, 0, true, NULL) == NONE);    /* 32000, not there */
+    assert(edge.pressure == 0);
+    assert(gaming_edge_update(&edge, &output, 0, 2000, 0, true, NULL) == NONE);    /* 1233 past */
+    assert(edge.pressure > 1200 && edge.pressure < 1300);
+    assert(gaming_edge_update(&edge, &output, 0, 1000, 0, true, NULL) == RIGHT);   /* 2233 past */
+    assert(edge.last_fire == GAMING_FIRE_ASSIST);
 }
 
 static void edge_assist(void) {
@@ -67,8 +97,11 @@ static void edge_assist(void) {
     output.pos = RIGHT;
     gaming_edge_state_t edge = {.est_x = 500};
     assert(gaming_edge_update(&edge, &output, 0, -1800, 0, true, NULL) == NONE);
+    /* Backing off from the wall takes push away */
     assert(gaming_edge_update(&edge, &output, 0, 1100, 0, true, NULL) == NONE);
-    assert(edge.pressure == 0);
+    assert(edge.pressure < 1000);
+    /* 1100 from the edge, outside the 1000 tolerance: 900 past the edge isn't enough yet */
+    assert(gaming_edge_update(&edge, &output, 0, -2000, 0, true, NULL) == NONE);
     assert(gaming_edge_update(&edge, &output, 0, -2000, 0, true, NULL) == LEFT);
     output.gaming_edge_assist = 0;
     assert(gaming_edge_update(&edge, &output, 1, -2000, 0, true, NULL) == NONE);
@@ -223,6 +256,7 @@ int main(void) {
     RUN(pause_and_reverse);
     RUN(diagonal);
     RUN(mid_screen_fallback);
+    RUN(ordinary_moves);
     RUN(edge_assist);
     RUN(walls_and_guards);
     RUN(decay_expiry);
