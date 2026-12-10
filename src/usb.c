@@ -171,11 +171,14 @@ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const *desc_re
             if (global_state.config.enforce_ports && BOARD_ROLE == OUTPUT_A)
                 return;
 
-            /* Switch to using report protocol instead of boot, it's more complicated but
+            /* Some mice only behave in boot protocol, so the user can force it */
+            if (global_state.config.force_mouse_boot_mode)
+                tuh_hid_set_protocol(dev_addr, instance, HID_PROTOCOL_BOOT);
+
+            /* Otherwise switch to report protocol, it's more complicated but
                at least we get all the information we need (looking at you, mouse wheel) */
-            if (tuh_hid_get_protocol(dev_addr, instance) == HID_PROTOCOL_BOOT) {
+            else if (tuh_hid_get_protocol(dev_addr, instance) == HID_PROTOCOL_BOOT)
                 tuh_hid_set_protocol(dev_addr, instance, HID_PROTOCOL_REPORT);
-            }
             break;
 
         case HID_ITF_PROTOCOL_NONE:

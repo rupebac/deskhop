@@ -15,8 +15,11 @@
  * Hotkeys to trigger actions via the keyboard.
  * ==================================================== */
 
+/* Index of the output toggle hotkey below, whose key comes from config.hotkey_toggle */
+#define OUTPUT_TOGGLE_HOTKEY 0
+
 hotkey_combo_t hotkeys[] = {
-    /* Main keyboard switching hotkey */
+    /* Main keyboard switching hotkey, must stay at OUTPUT_TOGGLE_HOTKEY */
     {.modifier       = HOTKEY_MODIFIER,
      .keys           = {HOTKEY_TOGGLE},
      .key_count      = 1,
@@ -149,6 +152,10 @@ bool check_specific_hotkey(hotkey_combo_t keypress, const hid_keyboard_report_t 
 
 /* Go through the list of hotkeys, check if any of them match. */
 hotkey_combo_t *check_all_hotkeys(hid_keyboard_report_t *report, device_t *state) {
+    /* The output toggle key is configurable live; 0 means "use the compile-time default" */
+    uint8_t toggle_key = state->config.hotkey_toggle;
+    hotkeys[OUTPUT_TOGGLE_HOTKEY].keys[0] = toggle_key ? toggle_key : HOTKEY_TOGGLE;
+
     for (int n = 0; n < ARRAY_SIZE(hotkeys); n++) {
         if (check_specific_hotkey(hotkeys[n], report)) {
             return &hotkeys[n];
