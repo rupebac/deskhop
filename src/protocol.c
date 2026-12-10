@@ -82,6 +82,12 @@ const field_map_t api_field_map[] = {
     { 84, false, UINT8,  1, offsetof(device_t, config.gaming_edge_enabled) },
     { 85, false, UINT8,  1, offsetof(device_t, config.gaming_entry_sync) },
 
+    /* Live state for the config page / companion app (not part of the saved config) */
+    { 86, true,  UINT8,  1, offsetof(device_t, board_role) },
+    { 87, true,  UINT8,  1, offsetof(device_t, active_output) },
+    { 88, true,  UINT8,  1, offsetof(device_t, gaming_mode) },
+    { 89, true,  UINT8,  1, offsetof(device_t, host_api_version) },
+
     /* Firmware */
     { 78, true,  UINT16, 2, offsetof(device_t, _running_fw.version) },
     { 79, true,  UINT32, 4, offsetof(device_t, _running_fw.checksum) },

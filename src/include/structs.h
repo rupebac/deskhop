@@ -14,6 +14,7 @@
 #include "flash.h"
 #include "packet.h"
 #include "gaming_edge.h"
+#include "telemetry.h"
 
 typedef void (*action_handler_t)();
 
@@ -150,6 +151,9 @@ typedef struct {
     bool digitizer_active;   // True when digitizer Win/Mac workaround is active
 
     gaming_edge_state_t gaming_edge;
+    telemetry_t telemetry;     // Live stream to the config page / companion app
+    host_hint_t host_hint;     // Latest cursor hint from a host-side helper
+    uint8_t host_api_version;  // HOST_API_VERSION, readable over the API
 
     /* Onboard LED blinky (provide feedback when e.g. mouse connected) */
     int32_t blinks_left;     // How many blink transitions are left

@@ -37,6 +37,9 @@ enum packet_type_e {
     REQUEST_BYTE_MSG     = 24,
     RESPONSE_BYTE_MSG    = 25,
     GAMING_EDGE_CAL_MSG  = 26,
+    TELEMETRY_SUB_MSG    = 27,
+    TELEMETRY_MSG        = 28,
+    HOST_CURSOR_MSG      = 29,
 };
 
 typedef enum {

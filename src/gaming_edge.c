@@ -50,6 +50,15 @@ void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t n
     };
 }
 
+void gaming_edge_anchor(gaming_edge_state_t *edge, int32_t x) {
+    if (x < MIN_SCREEN_COORD)
+        x = MIN_SCREEN_COORD;
+    if (x > MAX_SCREEN_COORD)
+        x = MAX_SCREEN_COORD;
+    edge->est_x = x;
+    edge->fraction_q8 = 0;
+}
+
 static void estimate_position(gaming_edge_state_t *edge, int32_t dx, uint16_t scale_q8) {
     /* Carry sub-coordinate motion between reports, including at low calibrated scales. */
     int64_t x_q8 = edge->est_x * 256 + edge->fraction_q8 + (int64_t)dx * scale_q8;
@@ -71,7 +80,8 @@ static float decay_factor(uint64_t dt_us, uint32_t tau_ms) {
 }
 
 enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *output,
-                                     uint64_t now_us, int32_t dx, int32_t dy, bool can_switch) {
+                                     uint64_t now_us, int32_t dx, int32_t dy, bool can_switch,
+                                     const gaming_edge_host_t *host) {
     uint64_t dt_us = now_us - edge->last_report_us;
     edge->last_report_us = now_us;
     estimate_position(edge, dx, output->gaming_edge_scale_q8);
@@ -79,11 +89,14 @@ enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *
     bool toward_right = output->pos == LEFT;
     if (gaming_edge_calibrating(edge, now_us)) {
         edge->calibration_travel += toward_right ? (int64_t)dx : -(int64_t)dx;
+        edge->in_zone = false;
         return NONE;
     }
 
-    if (!can_switch || now_us < edge->cooldown_until_us) {
+    bool host_fresh = host && host->fresh;
+    if (!can_switch || now_us < edge->cooldown_until_us || (host_fresh && host->captured)) {
         clear_push(edge);
+        edge->in_zone = false;
         return NONE;
     }
 
@@ -92,14 +105,21 @@ enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *
     edge->push = fmaxf(0, edge->push * decay + toward);
     edge->vert = edge->vert * decay + fabsf((float)dy);
 
-    int32_t distance = toward_right ? MAX_SCREEN_COORD - edge->est_x : edge->est_x - MIN_SCREEN_COORD;
-    bool in_zone = output->gaming_edge_assist && distance <= output->gaming_edge_zone;
+    bool in_zone;
+    if (host_fresh) {
+        in_zone = host->at_edge;
+    } else {
+        int32_t distance = toward_right ? MAX_SCREEN_COORD - edge->est_x : edge->est_x - MIN_SCREEN_COORD;
+        in_zone = output->gaming_edge_assist && distance <= output->gaming_edge_zone;
+    }
+    edge->in_zone = in_zone;
     edge->pressure = in_zone ? fmaxf(0, edge->pressure * decay + toward) : 0;
 
-    bool horizontal_push = edge->push >= output->gaming_edge_threshold ||
-                           (in_zone && edge->pressure >= output->gaming_edge_push);
+    bool zone_push = in_zone && edge->pressure >= output->gaming_edge_push;
+    bool gesture = !host_fresh && edge->push >= output->gaming_edge_threshold;
     bool vertical_ok = edge->vert <= output->gaming_edge_max_vertical + edge->push / 2;
-    if (edge->push > 0 && horizontal_push && vertical_ok) {
+    if (edge->push > 0 && (zone_push || gesture) && vertical_ok) {
+        edge->last_fire = zone_push ? (host_fresh ? GAMING_FIRE_HOST : GAMING_FIRE_ASSIST) : GAMING_FIRE_GESTURE;
         clear_push(edge);
         return toward_right ? RIGHT : LEFT;
     }

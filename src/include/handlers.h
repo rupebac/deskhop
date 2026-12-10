@@ -60,6 +60,17 @@ void handle_screensaver_msg(uart_packet_t *, device_t *);
 void handle_set_report_msg(uart_packet_t *, device_t *);
 void handle_switch_lock_msg(uart_packet_t *, device_t *);
 void handle_gaming_edge_cal_msg(uart_packet_t *, device_t *);
+void handle_telemetry_sub_msg(uart_packet_t *, device_t *);
+void handle_telemetry_msg(uart_packet_t *, device_t *);
+void handle_host_cursor_msg(uart_packet_t *, device_t *);
+
+/* Telemetry towards the config page / companion app (telemetry.c) */
+bool telemetry_streaming(device_t *, uint64_t);
+bool telemetry_dry_run(device_t *, uint64_t);
+void telemetry_mouse(device_t *, int32_t, int32_t, uint64_t);
+void telemetry_event(device_t *, uint8_t, uint8_t, uint16_t);
+void host_hint_get(device_t *, uint64_t, gaming_edge_host_t *);
+void host_hint_apply_anchor(device_t *, uint64_t);
 void handle_sync_borders_msg(uart_packet_t *, device_t *);
 void handle_wipe_config_msg(uart_packet_t *, device_t *);
 void handle_write_fw_msg(uart_packet_t *, device_t *);

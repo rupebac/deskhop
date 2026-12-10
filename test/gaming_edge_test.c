@@ -21,13 +21,13 @@ static void slow_push(void) {
     gaming_edge_reset(&edge);
     for (int i = 0; i < 80; i++) {
         uint64_t now = i * 50000;
-        enum screen_pos_e direction = gaming_edge_update(&edge, &output, now, 50, 0, true);
+        enum screen_pos_e direction = gaming_edge_update(&edge, &output, now, 50, 0, true, NULL);
         if (direction == RIGHT) {
             assert(now > output.gaming_edge_window_ms * 1000);
             return;
         }
         assert(direction == NONE);
-        assert(gaming_edge_update(&edge, &output, now + 25000, 0, 0, true) == NONE);
+        assert(gaming_edge_update(&edge, &output, now + 25000, 0, 0, true, NULL) == NONE);
     }
     assert(0 && "steady horizontal push never fired");
 }
@@ -36,16 +36,16 @@ static void pause_and_reverse(void) {
     output_t output = left_pc;
     output.gaming_edge_assist = 0;
     gaming_edge_state_t edge = {0};
-    assert(gaming_edge_update(&edge, &output, 0, 15000, 0, true) == NONE);
-    assert(gaming_edge_update(&edge, &output, 200000, -1000, 0, true) == NONE);
-    assert(gaming_edge_update(&edge, &output, 250000, 10000, 0, true) == RIGHT);
+    assert(gaming_edge_update(&edge, &output, 0, 15000, 0, true, NULL) == NONE);
+    assert(gaming_edge_update(&edge, &output, 200000, -1000, 0, true, NULL) == NONE);
+    assert(gaming_edge_update(&edge, &output, 250000, 10000, 0, true, NULL) == RIGHT);
 }
 
 static void diagonal(void) {
     gaming_edge_state_t edge = {.est_x = MAX_SCREEN_COORD};
     for (int i = 0; i < 50; i++) {
         int dy = i % 2 ? 3500 : -3500;
-        assert(gaming_edge_update(&edge, &left_pc, i * 1000, 2000, dy, true) == NONE);
+        assert(gaming_edge_update(&edge, &left_pc, i * 1000, 2000, dy, true, NULL) == NONE);
     }
     assert(edge.push > left_pc.gaming_edge_threshold && edge.pressure > left_pc.gaming_edge_push);
 }
@@ -56,9 +56,9 @@ static void mid_screen_fallback(void) {
     gaming_edge_state_t edge = {0};
     gaming_edge_reset(&edge);
     assert(edge.est_x == 16383);
-    assert(gaming_edge_update(&edge, &output, 0, 19999, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &output, 0, 19999, 0, true, NULL) == NONE);
     assert(edge.pressure == 0);
-    assert(gaming_edge_update(&edge, &output, 10, 2, 0, true) == RIGHT);
+    assert(gaming_edge_update(&edge, &output, 10, 2, 0, true, NULL) == RIGHT);
     assert(edge.est_x < MAX_SCREEN_COORD - output.gaming_edge_zone);
 }
 
@@ -66,40 +66,40 @@ static void edge_assist(void) {
     output_t output = left_pc;
     output.pos = RIGHT;
     gaming_edge_state_t edge = {.est_x = 500};
-    assert(gaming_edge_update(&edge, &output, 0, -1800, 0, true) == NONE);
-    assert(gaming_edge_update(&edge, &output, 0, 1100, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &output, 0, -1800, 0, true, NULL) == NONE);
+    assert(gaming_edge_update(&edge, &output, 0, 1100, 0, true, NULL) == NONE);
     assert(edge.pressure == 0);
-    assert(gaming_edge_update(&edge, &output, 0, -2000, 0, true) == LEFT);
+    assert(gaming_edge_update(&edge, &output, 0, -2000, 0, true, NULL) == LEFT);
     output.gaming_edge_assist = 0;
-    assert(gaming_edge_update(&edge, &output, 1, -2000, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &output, 1, -2000, 0, true, NULL) == NONE);
 }
 
 static void walls_and_guards(void) {
     output_t output = left_pc;
     output.gaming_edge_scale_q8 = 32;
     gaming_edge_state_t edge = {0};
-    assert(gaming_edge_update(&edge, &output, 0, INT32_MAX, 0, false) == NONE);
+    assert(gaming_edge_update(&edge, &output, 0, INT32_MAX, 0, false, NULL) == NONE);
     assert(edge.est_x == MAX_SCREEN_COORD && edge.push == 0 && edge.pressure == 0);
-    assert(gaming_edge_update(&edge, &output, 1, INT32_MIN, 0, false) == NONE);
+    assert(gaming_edge_update(&edge, &output, 1, INT32_MIN, 0, false, NULL) == NONE);
     assert(edge.est_x == MIN_SCREEN_COORD);
     for (int i = 0; i < 8; i++)
-        gaming_edge_update(&edge, &output, 2 + i, 1, 0, false);
+        gaming_edge_update(&edge, &output, 2 + i, 1, 0, false, NULL);
     assert(edge.est_x == 1);
     gaming_edge_switched(&edge, MAX_SCREEN_COORD, 10);
-    assert(gaming_edge_update(&edge, &output, 200009, 30000, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &output, 200009, 30000, 0, true, NULL) == NONE);
     assert(edge.push == 0 && edge.pressure == 0 && edge.vert == 0);
-    assert(gaming_edge_update(&edge, &output, 200010, 2000, 0, true) == RIGHT);
+    assert(gaming_edge_update(&edge, &output, 200010, 2000, 0, true, NULL) == RIGHT);
 }
 
 static void decay_expiry(void) {
     output_t output = left_pc;
     gaming_edge_state_t edge = {0};
-    gaming_edge_update(&edge, &output, 0, 100, -500, true);
-    gaming_edge_update(&edge, &output, 5000001, 0, 0, true);
+    gaming_edge_update(&edge, &output, 0, 100, -500, true, NULL);
+    gaming_edge_update(&edge, &output, 5000001, 0, 0, true, NULL);
     assert(edge.push == 0 && edge.vert == 0);
     output.gaming_edge_window_ms = 0;
-    gaming_edge_update(&edge, &output, 5000002, 100, 0, true);
-    gaming_edge_update(&edge, &output, 5000003, -1, 0, true);
+    gaming_edge_update(&edge, &output, 5000002, 100, 0, true, NULL);
+    gaming_edge_update(&edge, &output, 5000003, -1, 0, true, NULL);
     assert(edge.push == 0);
 }
 
@@ -108,8 +108,8 @@ static uint16_t measure(enum screen_pos_e side, int32_t dx, int32_t wobble) {
     output.pos = side;
     gaming_edge_state_t edge = {0};
     gaming_edge_start_calibration(&edge, 0);
-    assert(gaming_edge_update(&edge, &output, 1000, dx, 0, true) == NONE);
-    assert(gaming_edge_update(&edge, &output, 2000, wobble, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &output, 1000, dx, 0, true, NULL) == NONE);
+    assert(gaming_edge_update(&edge, &output, 2000, wobble, 0, true, NULL) == NONE);
     return gaming_edge_finish_calibration(&edge, 3000);
 }
 
@@ -126,14 +126,59 @@ static void calibration_math(void) {
 static void calibration_timeout(void) {
     gaming_edge_state_t edge = {0};
     gaming_edge_start_calibration(&edge, 500);
-    assert(gaming_edge_update(&edge, &left_pc, 1000, 50000, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &left_pc, 1000, 50000, 0, true, NULL) == NONE);
     assert(gaming_edge_calibrating(&edge, 20000499));
     assert(!gaming_edge_calibrating(&edge, 20000500));
     assert(gaming_edge_finish_calibration(&edge, 20000500) == 0);
-    assert(gaming_edge_update(&edge, &left_pc, 20000501, 50000, 0, true) == RIGHT);
+    assert(gaming_edge_update(&edge, &left_pc, 20000501, 50000, 0, true, NULL) == RIGHT);
     gaming_edge_start_calibration(&edge, 20001000);
     gaming_edge_switched(&edge, 0, 20001100);
     assert(!gaming_edge_calibrating(&edge, 20001100));
+}
+
+static void host_hints(void) {
+    output_t output = left_pc;
+    gaming_edge_host_t mid = {.fresh = true};
+    gaming_edge_host_t edge_hint = {.fresh = true, .at_edge = true};
+    gaming_edge_host_t captured = {.fresh = true, .at_edge = true, .captured = true};
+
+    /* Host says mid-screen: even a huge push never fires, the gesture is off */
+    gaming_edge_state_t edge = {0};
+    gaming_edge_reset(&edge);
+    assert(gaming_edge_update(&edge, &output, 0, 40000, 0, true, &mid) == NONE);
+    assert(!edge.in_zone);
+
+    /* Host says at the edge: the small push fires even if the estimate is far away */
+    gaming_edge_reset(&edge);
+    gaming_edge_anchor(&edge, 0);
+    assert(gaming_edge_update(&edge, &output, 0, 1500, 0, true, &edge_hint) == NONE);
+    assert(edge.in_zone);
+    assert(gaming_edge_update(&edge, &output, 1000, 600, 0, true, &edge_hint) == RIGHT);
+    assert(edge.last_fire == GAMING_FIRE_HOST);
+
+    /* Captured cursor never switches and drops progress */
+    gaming_edge_reset(&edge);
+    assert(gaming_edge_update(&edge, &output, 0, 40000, 0, true, &captured) == NONE);
+    assert(edge.push == 0 && edge.pressure == 0);
+
+    /* Stale or missing hint falls back to the estimate and gesture */
+    gaming_edge_host_t stale = {.fresh = false, .captured = true};
+    gaming_edge_reset(&edge);
+    assert(gaming_edge_update(&edge, &output, 0, 25000, 0, true, &stale) == RIGHT);
+    assert(edge.last_fire != GAMING_FIRE_HOST);
+
+    /* Anchor clamps */
+    gaming_edge_anchor(&edge, -5);
+    assert(edge.est_x == MIN_SCREEN_COORD);
+    gaming_edge_anchor(&edge, 99999);
+    assert(edge.est_x == MAX_SCREEN_COORD);
+}
+
+static void fire_reasons(void) {
+    output_t output = left_pc;
+    gaming_edge_state_t edge = {.est_x = MAX_SCREEN_COORD};
+    assert(gaming_edge_update(&edge, &output, 0, 2500, 0, true, NULL) == RIGHT);
+    assert(edge.last_fire == GAMING_FIRE_ASSIST);
 }
 
 #define RUN(test) do { test(); puts("PASS " #test); } while (0)
@@ -148,5 +193,7 @@ int main(void) {
     RUN(decay_expiry);
     RUN(calibration_math);
     RUN(calibration_timeout);
+    RUN(host_hints);
+    RUN(fire_reasons);
     return 0;
 }

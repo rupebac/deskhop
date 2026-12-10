@@ -215,6 +215,7 @@ void initial_setup(device_t *state) {
     load_config(state);
     state->gaming_mode = state->config.gaming_mode_on_boot;
     gaming_edge_reset(&state->gaming_edge);
+    state->host_api_version = HOST_API_VERSION;
 
     /* Init and enable the on-board LED GPIO as output */
     gpio_init(GPIO_LED_PIN);

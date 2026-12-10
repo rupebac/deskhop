@@ -168,7 +168,9 @@ void switch_to_another_pc(device_t *state, enum screen_pos_e direction) {
     }
     /* Queue arrival before the peer can route its own relative mouse to the new host. */
     send_value(output_to, OUTPUT_SELECT_MSG);
+    uint8_t reason = state->gaming_mode ? state->gaming_edge.last_fire : GAMING_FIRE_NONE;
     gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
+    telemetry_event(state, TELEMETRY_EV_SWITCHED, reason, direction);
 }
 
 void switch_virtual_desktop_macos(device_t *state, int direction) {
@@ -316,8 +318,10 @@ mouse_report_t create_mouse_report(device_t *state, mouse_values_t *values) {
 
 static enum screen_pos_e check_gaming_edge_switch(device_t *state, int offset_x, int offset_y, uint64_t now_us) {
     bool can_switch = state->config.gaming_edge_enabled && !state->switch_lock && !state->mouse_buttons;
+    gaming_edge_host_t host;
+    host_hint_get(state, now_us, &host);
     return gaming_edge_update(&state->gaming_edge, &state->config.output[state->active_output],
-                              now_us, offset_x, offset_y, can_switch);
+                              now_us, offset_x, offset_y, can_switch, &host);
 }
 
 void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interface_t *iface) {
@@ -336,8 +340,10 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     state->mouse_buttons = values.buttons;
     enum screen_pos_e switch_direction = update_mouse_position(state, offset_x, offset_y);
     uint64_t now_us = time_us_64();
+    host_hint_apply_anchor(state, now_us);
     if (state->gaming_mode || gaming_edge_calibrating(&state->gaming_edge, now_us))
         switch_direction = check_gaming_edge_switch(state, offset_x, offset_y, now_us);
+    telemetry_mouse(state, offset_x, offset_y, now_us);
 
     /* Create the report for the output PC based on the updated values */
     mouse_report_t report = create_mouse_report(state, &values);
@@ -346,8 +352,18 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     output_mouse_report(&report, state);
 
     /* We use the mouse to switch outputs, if switch_direction is LEFT or RIGHT */
-    if (switch_direction != NONE)
-        do_screen_switch(state, switch_direction);
+    if (switch_direction == NONE)
+        return;
+
+    /* While the config page is tuning transitions, only report what would have happened */
+    if (telemetry_dry_run(state, now_us)) {
+        uint8_t reason = state->gaming_mode ? state->gaming_edge.last_fire : GAMING_FIRE_NONE;
+        state->gaming_edge.last_fire = GAMING_FIRE_NONE;
+        telemetry_event(state, TELEMETRY_EV_WOULD_SWITCH, reason, switch_direction);
+        return;
+    }
+
+    do_screen_switch(state, switch_direction);
 }
 
 /* ==================================================== *

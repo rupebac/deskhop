@@ -83,7 +83,10 @@ void handle_gaming_edge_cal_msg(uart_packet_t *packet, device_t *state) {
         if (action != CAL_FINISH)
             return;
 
+        bool measured = state->gaming_edge.calibration_travel != 0;
         scale = gaming_edge_finish_calibration(&state->gaming_edge, now);
+        if (measured)
+            telemetry_event(state, TELEMETRY_EV_CAL_DONE, id, scale);
         if (!scale)
             return;
 

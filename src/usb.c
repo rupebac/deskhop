@@ -47,13 +47,23 @@ void tud_hid_set_report_cb(uint8_t instance,
         if (bufsize != RAW_PACKET_LENGTH)
             return;
 
-        uart_packet_t *packet = (uart_packet_t *) (buffer + START_LENGTH);
+        uart_packet_t packet;
+        memcpy(&packet, buffer + START_LENGTH, sizeof(packet));
 
         /* Only a certain packet types are accepted */
-        if (!validate_packet(packet))
+        if (!validate_packet(&packet) || !verify_checksum(&packet))
             return;
 
-        process_packet(packet, &global_state);
+        /* Stamp where host-originated messages came from, a host can't claim otherwise */
+        if (packet.type == TELEMETRY_SUB_MSG) {
+            packet.data[1] = PACKET_SOURCE_USB;
+        } else if (packet.type == HOST_CURSOR_MSG) {
+            packet.data[5] = BOARD_ROLE;
+            packet.data[6] = PACKET_SOURCE_USB;
+        }
+        packet.checksum = calc_checksum(packet.data, PACKET_DATA_LENGTH);
+
+        process_packet(&packet, &global_state);
     }
 
     /* Only other set report we care about is LED state change, and that's exactly 1 byte long */

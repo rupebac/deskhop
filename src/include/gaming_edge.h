@@ -6,6 +6,22 @@
 
 #define GAMING_EDGE_COOLDOWN_MS 200
 
+/* What a host-side helper (companion app, or the config page in full screen) reports about the
+   real cursor. Only meaningful while fresh and for the active output. */
+typedef struct {
+    bool fresh;    // A recent hint exists for the active output
+    bool at_edge;  // The cursor sits on the edge facing the other PC
+    bool captured; // A game or app captured/hid the cursor, never switch
+} gaming_edge_host_t;
+
+/* Which rule fired the last switch decision, reported through telemetry */
+enum gaming_edge_fire_e {
+    GAMING_FIRE_NONE    = 0,
+    GAMING_FIRE_GESTURE = 1, // Large push anywhere on screen
+    GAMING_FIRE_ASSIST  = 2, // Small push while the estimate is near the facing edge
+    GAMING_FIRE_HOST    = 3, // Small push while the host says the cursor is at the edge
+};
+
 typedef struct {
     int32_t est_x;
     int16_t fraction_q8;
@@ -16,6 +32,8 @@ typedef struct {
     uint64_t cooldown_until_us;
     uint64_t calibration_until_us;
     int64_t calibration_travel;
+    bool in_zone;     // Last update was inside the facing-edge zone (estimate or host)
+    uint8_t last_fire; // gaming_edge_fire_e of the last decision that returned a direction
 } gaming_edge_state_t;
 
 bool gaming_edge_calibrating(const gaming_edge_state_t *edge, uint64_t now_us);
@@ -25,5 +43,12 @@ uint16_t gaming_edge_finish_calibration(gaming_edge_state_t *edge, uint64_t now_
 
 void gaming_edge_reset(gaming_edge_state_t *edge);
 void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t now_us);
+/* Re-anchor the estimate to a position the host reported */
+void gaming_edge_anchor(gaming_edge_state_t *edge, int32_t x);
+
+/* host may be NULL. With a fresh host hint, the host decides where the edge is: the small push
+   applies only when it says the cursor is at the edge, the anywhere-on-screen gesture is off,
+   and a captured cursor never switches. */
 enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *output,
-                                     uint64_t now_us, int32_t dx, int32_t dy, bool can_switch);
+                                     uint64_t now_us, int32_t dx, int32_t dy, bool can_switch,
+                                     const gaming_edge_host_t *host);
