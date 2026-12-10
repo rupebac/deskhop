@@ -117,11 +117,21 @@ void telemetry_mouse(device_t *state, int32_t dx, int32_t dy, uint64_t now_us) {
         send_edge(state, now_us);
 }
 
+#define TELEMETRY_WOULD_SWITCH_GAP_US 100000
+
 void telemetry_event(device_t *state, uint8_t event, uint8_t detail, uint16_t value) {
+    static uint64_t last_would_switch_us;
     uint64_t now_us = time_us_64();
 
     if (!telemetry_streaming(state, now_us))
         return;
+
+    /* In absolute mode every report pushing past the edge "would switch", don't flood the host */
+    if (event == TELEMETRY_EV_WOULD_SWITCH) {
+        if (now_us - last_would_switch_us < TELEMETRY_WOULD_SWITCH_GAP_US)
+            return;
+        last_would_switch_us = now_us;
+    }
 
     /* Flush pending motion first so the page sees movement and events in order */
     if (state->telemetry.motion_dx || state->telemetry.motion_dy)
