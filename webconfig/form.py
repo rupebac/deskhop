@@ -73,6 +73,7 @@ OUTPUT_ = [
     FormField(19, "Enable Edge Assist", None, {}, "uint8", "checkbox"),
     FormField(20, "Position Scale, slow moves (0 = same)", None, {}, "uint16", "number"),
     FormField(21, "Position Scale, fast moves (0 = same)", None, {}, "uint16", "number"),
+    FormField(22, "Screen width / height x 256 (0 = 16:9)", None, {}, "uint16", "number"),
 ]
 
 def generate_output(base, data):

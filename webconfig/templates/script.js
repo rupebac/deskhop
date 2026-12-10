@@ -721,7 +721,10 @@ async function trApplyCalibration() {
   /* Speed-aware curve when there's enough data, otherwise one scale (and a flat curve) */
   const scales = s.curve ? [[trKey(16), s.curve.mid], [trKey(20), s.curve.slow], [trKey(21), s.curve.fast]]
                : s.scale ? [[trKey(16), s.scale], [trKey(20), 0], [trKey(21), 0]] : [];
-  const updates = [...scales, ...(s.push ? [[trKey(18), s.push], [trKey(17), 0]] : [])];
+  /* The screen's shape turns the horizontal scale into the vertical one (arrival height) */
+  const aspect = Math.round(window.innerWidth / window.innerHeight * 256);
+  const updates = [...scales, ...(s.push ? [[trKey(18), s.push], [trKey(17), 0]] : []),
+                   ...(scales.length && aspect > 0 ? [[trKey(22), aspect]] : [])];
 
   if (!updates.length) {
     alert('Do at least two full sweeps first (and three hits on the facing wall for the zone).');
