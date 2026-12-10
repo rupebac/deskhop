@@ -171,29 +171,33 @@ void heartbeat_output_task(device_t *state) {
 }
 
 
-static void send_from_hid_queue(queue_t *queue) {
+typedef struct {
     hid_generic_pkt_t packet;
+    bool valid;
+} hid_pending_t;
 
-    if (!queue_try_peek(queue, &packet))
+/* Take the packet out of the queue before sending it. A producer may evict the oldest queue entry
+   when the vendor queue is full; peeking and removing later could then drop the wrong packet. */
+static void send_from_hid_queue(queue_t *queue, hid_pending_t *pending) {
+    if (!pending->valid)
+        pending->valid = queue_try_remove(queue, &pending->packet);
+
+    if (!pending->valid || !tud_hid_n_ready(pending->packet.instance))
         return;
 
-    if (!tud_hid_n_ready(packet.instance))
-        return;
-
-    /* ... try sending it to the host, if it's successful */
-    bool succeeded = tud_hid_n_report(packet.instance, packet.report_id, packet.data, packet.len);
-
-    /* ... then we can remove it from the queue. Race conditions shouldn't happen [tm] */
-    if (succeeded)
-        queue_try_remove(queue, &packet);
+    hid_generic_pkt_t *packet = &pending->packet;
+    if (tud_hid_n_report(packet->instance, packet->report_id, packet->data, packet->len))
+        pending->valid = false;
 }
 
 /* Process other outgoing hid report messages. Vendor replies have their own queue: a host only
    polls that interface while something has it open (Linux doesn't otherwise), and unread
    telemetry must never hold up media keys. */
 void process_hid_queue_task(device_t *state) {
-    send_from_hid_queue(&state->hid_queue_out);
-    send_from_hid_queue(&state->vendor_queue_out);
+    static hid_pending_t hid_pending, vendor_pending;
+
+    send_from_hid_queue(&state->hid_queue_out, &hid_pending);
+    send_from_hid_queue(&state->vendor_queue_out, &vendor_pending);
 }
 
 /* Task that handles copying firmware from the other device to ours */
