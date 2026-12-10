@@ -3098,9 +3098,15 @@ function trSuggestion() {
     result.flatSpread = spreadOf(TR.sweeps.map(s => s.units));
     result.curve = trFitCurve();
   }
-  if (TR.drift.length >= 3) {
-    const p90 = percentile(TR.drift, 0.9);
-    result.zone = Math.max(500, Math.min(8000, Math.ceil(p90 * 1.2 / 100) * 100));
+  /* The push at the edge counts movement past DeskHop's estimated edge. When the estimate runs
+     ahead, that starts before the real cursor arrives, so the push must cover how far ahead it
+     typically was, converted to movement units at medium speed. */
+  const mid = (result.curve && result.curve.mid) || result.scale || trParams().scale;
+  if (TR.ahead.length >= 2 && mid > 0) {
+    const aheadUnits = TR.ahead.map(a => a * 256 / mid);
+    result.push = Math.max(2000, Math.min(16000, Math.ceil(percentile(aheadUnits, 0.75) * 1.2 / 100) * 100));
+  } else if (TR.sweeps.length >= 2) {
+    result.push = 2000;
   }
   return result;
 }
@@ -3125,11 +3131,12 @@ function trShowCalibration() {
   }
   if (TR.drift.length)
     lines.push(`estimate error at the facing wall: median ${median(TR.drift)}, worst ${Math.max(...TR.drift)} (${TR.drift.length} hits)`);
-  if (s.zone)
-    lines.push(`suggested Edge Zone Width: ${s.zone} (now ${p.zone})`);
   if (TR.ahead.length)
-    lines.push(`estimate ran AHEAD of the cursor ${TR.ahead.length}x (worst ${Math.max(...TR.ahead)} units): ` +
-               'a smaller Position Scale or Edge Zone avoids early switches');
+    lines.push(`estimate reached the edge early ${TR.ahead.length}x (worst ${Math.max(...TR.ahead)} before the cursor)`);
+  if (s.push)
+    lines.push(`suggested Push Required at the edge: ${s.push} (now ${p.push}), so it never switches before the cursor arrives`);
+  if (s.push && p.zone > 0)
+    lines.push(`Edge Zone Width goes back to 0 (now ${p.zone}): a zone counts travel before the edge`);
   if (!lines.length)
     lines.push('No sweeps yet.');
 
@@ -3146,7 +3153,7 @@ function trResetCalibration() {
 }
 
 async function trApplyCalibration() {
-  if (isNaN(trRole())) {
+  if (isNaN(trRole()) || isNaN(trParams().zone)) {
     alert('Read the settings from DeskHop first, so the page knows which output this PC is.');
     return false;
   }
@@ -3155,7 +3162,7 @@ async function trApplyCalibration() {
   /* Speed-aware curve when there's enough data, otherwise one scale (and a flat curve) */
   const scales = s.curve ? [[trKey(16), s.curve.mid], [trKey(20), s.curve.slow], [trKey(21), s.curve.fast]]
                : s.scale ? [[trKey(16), s.scale], [trKey(20), 0], [trKey(21), 0]] : [];
-  const updates = [...scales, ...(s.zone ? [[trKey(17), s.zone]] : [])];
+  const updates = [...scales, ...(s.push ? [[trKey(18), s.push], [trKey(17), 0]] : [])];
 
   if (!updates.length) {
     alert('Do at least two full sweeps first (and three hits on the facing wall for the zone).');
@@ -3377,7 +3384,7 @@ async function trWizApply() {
   /* Saved: leave the calibration screen, which also turns switching back on */
   const scale = s.curve ? `Position Scale ${s.curve.slow} / ${s.curve.mid} / ${s.curve.fast} (slow / medium / fast)`
                         : s.scale && `Position Scale ${s.scale}`;
-  const saved = [scale, s.zone && `Edge Zone Width ${s.zone}`].filter(Boolean).join(', ');
+  const saved = [scale, s.push && `Push Required ${s.push}`].filter(Boolean).join(', ');
   el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards. Switching is back on.`;
   el('tr-wiz-apply').style.display = 'none';
   setTimeout(() => document.fullscreenElement && document.exitFullscreen(), 1500);
