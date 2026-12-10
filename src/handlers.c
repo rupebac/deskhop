@@ -49,24 +49,43 @@ void _screensaver_set(device_t *state, uint8_t value) {
 /* This key combo records switch y top coordinate for different-size monitors  */
 /* In gaming mode only the board processing the mouse knows the cursor height (its estimate) */
 static bool board_tracks_cursor(device_t *state) {
-    return state->gaming_mode && time_us_64() - state->gaming_edge.last_report_us < 10 * 1000000;
+    return state->gaming_mode && state->local_mouse;
+}
+
+/* Measure the border for the active output from the calibrated height estimate and share it */
+static void measure_border_from_estimate(device_t *state) {
+    border_size_t *border = &state->config.output[state->active_output].border;
+    state->pointer_y = state->gaming_edge.est_y;
+    _get_border_position(state, border);
+    save_config(state);
+    queue_packet((uint8_t *)border, SYNC_BORDERS_MSG, sizeof(border_size_t));
 }
 
 void screen_border_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
     border_size_t *border = &state->config.output[state->active_output].border;
-    bool tracks = board_tracks_cursor(state);
 
-    /* In gaming mode the calibrated height estimate is the best guess, if the mouse is on this board */
-    if (tracks)
-        state->pointer_y = state->gaming_edge.est_y;
+    /* Gaming mode: the board with the mouse measures, wherever the keyboard and active output are */
+    if (state->gaming_mode) {
+        if (board_tracks_cursor(state))
+            measure_border_from_estimate(state);
+        else
+            queue_packet((const uint8_t[1]){0}, BORDER_REQUEST_MSG, 0);
+        return;
+    }
 
-    if (CURRENT_BOARD_IS_ACTIVE_OUTPUT || tracks) {
+    if (CURRENT_BOARD_IS_ACTIVE_OUTPUT) {
         _get_border_position(state, border);
         save_config(state);
     }
 
     queue_packet((uint8_t *)border, SYNC_BORDERS_MSG, sizeof(border_size_t));
 };
+
+/* The keyboard's board asks the mouse's board to measure (gaming mode) */
+void handle_border_request_msg(uart_packet_t *packet, device_t *state) {
+    if (board_tracks_cursor(state))
+        measure_border_from_estimate(state);
+}
 
 enum calibration_action { CAL_START = 1, CAL_FINISH, CAL_RESULT };
 
@@ -324,15 +343,9 @@ void handle_switch_lock_msg(uart_packet_t *packet, device_t *state) {
 /* Handle border syncing message that lets the other device know about monitor height offset */
 void handle_sync_borders_msg(uart_packet_t *packet, device_t *state) {
     border_size_t *border = &state->config.output[state->active_output].border;
-    bool tracks = board_tracks_cursor(state);
 
-    /* In gaming mode, if the mouse isn't on this board, the sender measured the border with its
-       estimate: store it instead of recomputing from our height, which we can't know */
-    bool sender_measured = state->gaming_mode && !tracks;
-    if (tracks)
-        state->pointer_y = state->gaming_edge.est_y;
-
-    if (CURRENT_BOARD_IS_ACTIVE_OUTPUT && !sender_measured) {
+    /* In gaming mode borders are only ever measured by the mouse's board: store what it sent */
+    if (CURRENT_BOARD_IS_ACTIVE_OUTPUT && !state->gaming_mode) {
         _get_border_position(state, border);
         queue_packet((uint8_t *)border, SYNC_BORDERS_MSG, sizeof(border_size_t));
     } else

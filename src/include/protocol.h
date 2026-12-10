@@ -40,6 +40,7 @@ enum packet_type_e {
     TELEMETRY_SUB_MSG    = 27,
     TELEMETRY_MSG        = 28,
     HOST_CURSOR_MSG      = 29,
+    BORDER_REQUEST_MSG   = 30,
 };
 
 typedef enum {

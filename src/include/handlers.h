@@ -63,6 +63,7 @@ void handle_gaming_edge_cal_msg(uart_packet_t *, device_t *);
 void handle_telemetry_sub_msg(uart_packet_t *, device_t *);
 void handle_telemetry_msg(uart_packet_t *, device_t *);
 void handle_host_cursor_msg(uart_packet_t *, device_t *);
+void handle_border_request_msg(uart_packet_t *, device_t *);
 
 /* Telemetry towards the config page / companion app (telemetry.c) */
 bool telemetry_streaming(device_t *, uint64_t);

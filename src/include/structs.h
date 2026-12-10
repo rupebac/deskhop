@@ -152,6 +152,7 @@ typedef struct {
     bool gaming_mode;        // True when gaming mode is on (relative passthru + lock)
     bool config_mode_active; // True when config mode is active
     bool digitizer_active;   // True when digitizer Win/Mac workaround is active
+    bool local_mouse;        // A mouse is attached to this board (its reports are processed here)
 
     gaming_edge_state_t gaming_edge;
     telemetry_t telemetry;     // Live stream to the config page / companion app

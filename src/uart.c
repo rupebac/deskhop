@@ -74,6 +74,7 @@ const uart_handler_t uart_handler[] = {
     {.type = TELEMETRY_SUB_MSG, .handler = handle_telemetry_sub_msg},
     {.type = TELEMETRY_MSG, .handler = handle_telemetry_msg},
     {.type = HOST_CURSOR_MSG, .handler = handle_host_cursor_msg},
+    {.type = BORDER_REQUEST_MSG, .handler = handle_border_request_msg},
     {.type = GAMING_MODE_MSG, .handler = handle_toggle_gaming_msg},
     {.type = CONSUMER_CONTROL_MSG, .handler = handle_consumer_control_msg},
     {.type = SCREENSAVER_MSG, .handler = handle_screensaver_msg},

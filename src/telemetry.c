@@ -192,7 +192,9 @@ void telemetry_mouse(device_t *state, int32_t dx, int32_t dy, uint64_t now_us) {
     t->motion_dy += dy;
     for (int k = 0; k < 3; k++)
         t->motion_speed[k] += dx * w[k];
-    bool near_limit = abs(t->motion_dx) > 30000;  /* The speed split travels as int16 */
+    /* The speed split travels as int16: flush well before any part can clip */
+    bool near_limit = abs(t->motion_dx) > 20000 || fabsf(t->motion_speed[0]) > 20000 ||
+                      fabsf(t->motion_speed[1]) > 20000 || fabsf(t->motion_speed[2]) > 20000;
     critical_section_exit(&telemetry_lock);
 
     if (near_limit || now_us - t->last_motion_us >= TELEMETRY_MOTION_PERIOD_US)
@@ -274,6 +276,11 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
         packet->data[1] = PACKET_SOURCE_UART;
         queue_packet(packet->data, TELEMETRY_SUB_MSG, PACKET_DATA_LENGTH);
     }
+
+    /* Confirm the new state (e.g. the pause) right away instead of on the next mouse movement.
+       Only the mouse's board knows the estimate and enforces the pause. */
+    if (state->local_mouse && (flags & (TELEMETRY_SUB_DRY_RUN | TELEMETRY_SUB_RELEASE)))
+        send_edge(state, now_us);
 }
 
 /* Telemetry produced by the other board, pass it on to our host if it asked for it */
