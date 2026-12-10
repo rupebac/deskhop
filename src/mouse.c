@@ -358,9 +358,15 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     enum screen_pos_e switch_direction = update_mouse_position(state, offset_x, offset_y);
     uint64_t now_us = time_us_64();
     host_hint_apply_anchor(state, now_us);
-    if (state->gaming_mode || gaming_edge_calibrating(&state->gaming_edge, now_us))
-        switch_direction = check_gaming_edge_switch(state, offset_x, offset_y, now_us);
-    telemetry_mouse(state, offset_x, offset_y, now_us);
+
+    /* Gaming mode estimates the host cursor from what the host actually receives: raw counts */
+    bool gaming = state->gaming_mode || gaming_edge_calibrating(&state->gaming_edge, now_us);
+    int32_t edge_dx = gaming ? values.move_x * GAMING_EDGE_UNITS_PER_COUNT : offset_x;
+    int32_t edge_dy = gaming ? values.move_y * GAMING_EDGE_UNITS_PER_COUNT : offset_y;
+
+    if (gaming)
+        switch_direction = check_gaming_edge_switch(state, edge_dx, edge_dy, now_us);
+    telemetry_mouse(state, edge_dx, edge_dy, now_us);
 
     /* Create the report for the output PC based on the updated values */
     mouse_report_t report = create_mouse_report(state, &values);

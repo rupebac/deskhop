@@ -6,6 +6,11 @@
 
 #define GAMING_EDGE_COOLDOWN_MS 200
 
+/* Gaming mode sends raw mouse counts to the host, so the edge estimate integrates raw counts too:
+   DeskHop's own acceleration, speed and slow-mouse mode never reach the host and must not skew it.
+   The fixed factor keeps the units close to the previous scaled ones (default speed is 16). */
+#define GAMING_EDGE_UNITS_PER_COUNT 16
+
 /* What a host-side helper (companion app, or the config page in full screen) reports about the
    real cursor. Only meaningful while fresh and for the active output. */
 typedef struct {

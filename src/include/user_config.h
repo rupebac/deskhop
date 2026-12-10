@@ -98,7 +98,7 @@
  * GAMING_EDGE_PUSH: accumulated movement needed to switch inside the zone
  */
 
-#define GAMING_EDGE_THRESHOLD 20000
+#define GAMING_EDGE_THRESHOLD 12000 /* raw counts x 16: no DeskHop acceleration in gaming mode any more */
 #define GAMING_EDGE_WINDOW_MS 1000
 #define GAMING_EDGE_MAX_VERTICAL 2000
 #define GAMING_EDGE_SCALE_Q8 256
