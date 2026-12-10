@@ -705,6 +705,7 @@ img {
 .tr-wiz-result { font-family: monospace; font-size: 1.4rem; white-space: pre-wrap; text-align: left; display: inline-block; }
 .tr-wiz-buttons { pointer-events: auto; margin-top: 1em; }
 .tr-wiz-buttons button { display: none; margin: 0 .5em; }
+.tr-wiz-buttons #tr-wiz-close { display: inline-block; }
 .tr-wiz-wall { position: absolute; top: 0; bottom: 0; width: 18px; background: rgba(94, 159, 65, .75); display: none;
   animation: tr-pulse .8s ease-in-out infinite alternate; z-index: 1; }
 .tr-ghost { position: absolute; top: 60%; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%;

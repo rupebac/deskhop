@@ -641,7 +641,7 @@ function trResetCalibration() {
 async function trApplyCalibration() {
   if (isNaN(trRole())) {
     alert('Read the settings from DeskHop first, so the page knows which output this PC is.');
-    return;
+    return false;
   }
 
   const s = trSuggestion();
@@ -649,24 +649,25 @@ async function trApplyCalibration() {
 
   if (!updates.length) {
     alert('Do at least two full sweeps first (and three hits on the facing wall for the zone).');
-    return;
+    return false;
   }
 
   for (const [key, value] of updates) {
     const element = document.querySelector(`[data-key="${key}"]`);
     element.value = value;
     if (!(await valueChangedHandler(element)))
-      return;
+      return false;
   }
   if (!(await sendReport(packetType.saveConfigMsg, [], true))) {
     alert('Could not save to DeskHop. Check the connection and try again.');
-    return;
+    return false;
   }
 
   /* New scale changes the estimate error, measure again */
   TR.drift = [];
   TR.ahead = [];
   trShowCalibration();
+  return true;
 }
 
 /* Act as a companion app: report the real cursor so DeskHop knows exactly where the edge is */
@@ -857,7 +858,13 @@ function trWizRender() {
 }
 
 async function trWizApply() {
-  await trApplyCalibration();
-  el('tr-wiz-text').innerHTML = 'Saved on both boards. Try switching for real: press Esc and push into the edge.';
+  const s = trSuggestion();
+  if (!(await trApplyCalibration()))
+    return;
+
+  /* Saved: leave the calibration screen, which also turns switching back on */
+  const saved = [s.scale && `Position Scale ${s.scale}`, s.zone && `Edge Zone Width ${s.zone}`].filter(Boolean).join(', ');
+  el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards. Switching is back on.`;
   el('tr-wiz-apply').style.display = 'none';
+  setTimeout(() => document.fullscreenElement && document.exitFullscreen(), 1500);
 }

@@ -714,6 +714,7 @@ img {
 .tr-wiz-result { font-family: monospace; font-size: 1.4rem; white-space: pre-wrap; text-align: left; display: inline-block; }
 .tr-wiz-buttons { pointer-events: auto; margin-top: 1em; }
 .tr-wiz-buttons button { display: none; margin: 0 .5em; }
+.tr-wiz-buttons #tr-wiz-close { display: inline-block; }
 .tr-wiz-wall { position: absolute; top: 0; bottom: 0; width: 18px; background: rgba(94, 159, 65, .75); display: none;
   animation: tr-pulse .8s ease-in-out infinite alternate; z-index: 1; }
 .tr-ghost { position: absolute; top: 60%; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%;
@@ -2345,7 +2346,7 @@ img {
             <button class="button" id="tr-wiz-apply" onclick="trWizApply()">Apply</button>
             <button class="button button-outline" id="tr-wiz-skip" onclick="trWizSkip()">Skip</button>
             <button class="button button-outline" id="tr-wiz-again" onclick="trWizStart()">Again</button>
-            <button class="button button-clear" onclick="document.exitFullscreen()">Close</button>
+            <button class="button button-clear" id="tr-wiz-close" onclick="document.exitFullscreen()">Close</button>
           </div>
         </div>
       </div>
@@ -2997,7 +2998,7 @@ function trResetCalibration() {
 async function trApplyCalibration() {
   if (isNaN(trRole())) {
     alert('Read the settings from DeskHop first, so the page knows which output this PC is.');
-    return;
+    return false;
   }
 
   const s = trSuggestion();
@@ -3005,24 +3006,25 @@ async function trApplyCalibration() {
 
   if (!updates.length) {
     alert('Do at least two full sweeps first (and three hits on the facing wall for the zone).');
-    return;
+    return false;
   }
 
   for (const [key, value] of updates) {
     const element = document.querySelector(`[data-key="${key}"]`);
     element.value = value;
     if (!(await valueChangedHandler(element)))
-      return;
+      return false;
   }
   if (!(await sendReport(packetType.saveConfigMsg, [], true))) {
     alert('Could not save to DeskHop. Check the connection and try again.');
-    return;
+    return false;
   }
 
   /* New scale changes the estimate error, measure again */
   TR.drift = [];
   TR.ahead = [];
   trShowCalibration();
+  return true;
 }
 
 /* Act as a companion app: report the real cursor so DeskHop knows exactly where the edge is */
@@ -3213,9 +3215,15 @@ function trWizRender() {
 }
 
 async function trWizApply() {
-  await trApplyCalibration();
-  el('tr-wiz-text').innerHTML = 'Saved on both boards. Try switching for real: press Esc and push into the edge.';
+  const s = trSuggestion();
+  if (!(await trApplyCalibration()))
+    return;
+
+  /* Saved: leave the calibration screen, which also turns switching back on */
+  const saved = [s.scale && `Position Scale ${s.scale}`, s.zone && `Edge Zone Width ${s.zone}`].filter(Boolean).join(', ');
+  el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards. Switching is back on.`;
   el('tr-wiz-apply').style.display = 'none';
+  setTimeout(() => document.fullscreenElement && document.exitFullscreen(), 1500);
 }
   </script>
 </body>
