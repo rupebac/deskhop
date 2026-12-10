@@ -54,6 +54,12 @@ void tud_hid_set_report_cb(uint8_t instance,
         if (!validate_packet(&packet) || !verify_checksum(&packet))
             return;
 
+        /* These are relayed to the other board by the firmware itself, which stamps their origin.
+           Proxying them would let a host forge that origin, or another PC's cursor hints. */
+        if (packet.type == PROXY_PACKET_MSG &&
+            (packet.data[0] == TELEMETRY_SUB_MSG || packet.data[0] == HOST_CURSOR_MSG))
+            return;
+
         /* Stamp where host-originated messages came from, a host can't claim otherwise */
         if (packet.type == TELEMETRY_SUB_MSG) {
             packet.data[1] = PACKET_SOURCE_USB;

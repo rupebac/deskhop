@@ -161,6 +161,12 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
     uint64_t until  = now_us + (uint64_t)lease * 1000;
     uint64_t stream = (flags & TELEMETRY_SUB_STREAM) ? until : now_us;
 
+    /* A new stream must not start with motion left over from an old one */
+    if (!telemetry_streaming(state, now_us)) {
+        t->motion_dx = 0;
+        t->motion_dy = 0;
+    }
+
     if (source == PACKET_SOURCE_USB) {
         t->local_until_us = stream;
 

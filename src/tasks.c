@@ -171,15 +171,34 @@ void heartbeat_output_task(device_t *state) {
 }
 
 
+/* A host only polls the vendor interface while something has it open (Linux doesn't poll it at
+   all otherwise). Don't let unread config/telemetry replies block media keys queued behind them. */
+#define VENDOR_REPORT_STALE_US 20000
+
 /* Process other outgoing hid report messages. */
 void process_hid_queue_task(device_t *state) {
+    static uint64_t vendor_blocked_since;
     hid_generic_pkt_t packet;
 
     if (!queue_try_peek(&state->hid_queue_out, &packet))
         return;
 
-    if (!tud_hid_n_ready(packet.instance))
+    if (!tud_hid_n_ready(packet.instance)) {
+        if (packet.instance != ITF_NUM_HID_VENDOR) {
+            vendor_blocked_since = 0;
+            return;
+        }
+
+        uint64_t now = time_us_64();
+        if (!vendor_blocked_since)
+            vendor_blocked_since = now;
+        else if (now - vendor_blocked_since > VENDOR_REPORT_STALE_US) {
+            queue_try_remove(&state->hid_queue_out, &packet);
+            vendor_blocked_since = 0;
+        }
         return;
+    }
+    vendor_blocked_since = 0;
 
     /* ... try sending it to the host, if it's successful */
     bool succeeded = tud_hid_n_report(packet.instance, packet.report_id, packet.data, packet.len);
