@@ -18,44 +18,95 @@ static uint16_t saturate_u16(float value) {
     return value >= UINT16_MAX ? UINT16_MAX : (uint16_t)value;
 }
 
+/* USB handlers run on core 0, mouse processing and UART on core 1. Everything in
+   state->telemetry and state->host_hint is touched under this lock. */
+static critical_section_t telemetry_lock;
+
+void telemetry_init(void) {
+    critical_section_init(&telemetry_lock);
+}
+
+typedef struct {
+    bool local, remote, dry;
+} leases_t;
+
+static leases_t get_leases(device_t *state, uint64_t now_us) {
+    telemetry_t *t = &state->telemetry;
+
+    critical_section_enter_blocking(&telemetry_lock);
+    leases_t leases = {
+        .local  = now_us < t->local_until_us,
+        .remote = now_us < t->remote_until_us,
+        .dry    = now_us < t->dry_local_until_us || now_us < t->dry_remote_until_us,
+    };
+    critical_section_exit(&telemetry_lock);
+    return leases;
+}
+
 bool telemetry_streaming(device_t *state, uint64_t now_us) {
-    return now_us < state->telemetry.local_until_us || now_us < state->telemetry.remote_until_us;
+    leases_t leases = get_leases(state, now_us);
+    return leases.local || leases.remote;
 }
 
 bool telemetry_dry_run(device_t *state, uint64_t now_us) {
-    return now_us < state->telemetry.dry_run_until_us;
+    return get_leases(state, now_us).dry;
 }
 
 static void telemetry_send(device_t *state, uart_packet_t *packet, uint64_t now_us) {
+    leases_t leases = get_leases(state, now_us);
     packet->type = TELEMETRY_MSG;
 
-    if (now_us < state->telemetry.local_until_us)
+    /* Config replies come first: telemetry never fills the vendor queue past half */
+    if (leases.local && queue_get_level(&state->vendor_queue_out) < VENDOR_QUEUE_LENGTH / 2)
         queue_cfg_packet(packet, state);
 
-    if (now_us < state->telemetry.remote_until_us)
+    if (leases.remote)
         queue_packet(packet->data, TELEMETRY_MSG, PACKET_DATA_LENGTH);
+}
+
+/* Copy the latest hint if it is fresh and about the given output */
+static bool fresh_hint(device_t *state, uint64_t now_us, uint8_t output, host_hint_t *copy) {
+    critical_section_enter_blocking(&telemetry_lock);
+    *copy = state->host_hint;
+    critical_section_exit(&telemetry_lock);
+
+    return now_us < copy->until_us && copy->output == output;
 }
 
 /* Fill a gaming_edge_host_t from the latest hint, if it is fresh and about the active output */
 void host_hint_get(device_t *state, uint64_t now_us, gaming_edge_host_t *host) {
-    host_hint_t *hint = &state->host_hint;
+    host_hint_t hint;
 
-    host->fresh    = now_us < hint->until_us && hint->output == state->active_output;
-    host->at_edge  = hint->flags & HOST_CURSOR_AT_EDGE;
-    host->captured = hint->flags & HOST_CURSOR_CAPTURED;
+    host->fresh    = fresh_hint(state, now_us, state->active_output, &hint);
+    host->at_edge  = hint.flags & HOST_CURSOR_AT_EDGE;
+    host->captured = hint.flags & HOST_CURSOR_CAPTURED;
+}
+
+/* The real cursor height the host reported for this output, if fresh */
+bool host_hint_y(device_t *state, uint64_t now_us, uint8_t output, int16_t *y) {
+    host_hint_t hint;
+
+    if (!fresh_hint(state, now_us, output, &hint) || !(hint.flags & HOST_CURSOR_X_VALID))
+        return false;
+
+    *y = hint.y;
+    return true;
 }
 
 /* Called on the mouse core: snap the estimate to the last position the host reported */
 void host_hint_apply_anchor(device_t *state, uint64_t now_us) {
-    host_hint_t *hint = &state->host_hint;
+    host_hint_t hint;
+    bool fresh = fresh_hint(state, now_us, state->active_output, &hint);
 
-    if (hint->applied_seq == hint->anchor_seq)
+    if (hint.applied_seq == hint.anchor_seq)
         return;
 
-    hint->applied_seq = hint->anchor_seq;
+    critical_section_enter_blocking(&telemetry_lock);
+    state->host_hint.applied_seq = hint.anchor_seq;
+    critical_section_exit(&telemetry_lock);
 
-    if (now_us < hint->until_us && hint->output == state->active_output && (hint->flags & HOST_CURSOR_X_VALID))
-        gaming_edge_anchor(&state->gaming_edge, hint->x);
+    if (fresh && (hint.flags & HOST_CURSOR_X_VALID))
+        gaming_edge_anchor(&state->gaming_edge, hint.x);
 }
 
 static uint8_t edge_flags(device_t *state, uint64_t now_us) {
@@ -87,28 +138,34 @@ static void send_edge(device_t *state, uint64_t now_us) {
 
 static void send_motion(device_t *state, uint64_t now_us) {
     telemetry_t *t = &state->telemetry;
-    uart_packet_t packet = {.data = {TELEMETRY_MOTION, t->motion_seq++}};
 
-    packet.data16[1] = (uint16_t)(int16_t)(t->motion_dy > INT16_MAX   ? INT16_MAX
-                                           : t->motion_dy < INT16_MIN ? INT16_MIN
-                                                                      : t->motion_dy);
-    packet.data32[1] = (uint32_t)t->motion_dx;
-
+    critical_section_enter_blocking(&telemetry_lock);
+    int32_t dx = t->motion_dx, dy = t->motion_dy;
     t->motion_dx = 0;
     t->motion_dy = 0;
+    critical_section_exit(&telemetry_lock);
+
     t->last_motion_us = now_us;
+    if (!dx && !dy)
+        return;
+
+    uart_packet_t packet = {.data = {TELEMETRY_MOTION, t->motion_seq++}};
+    packet.data16[1] = (uint16_t)(int16_t)(dy > INT16_MAX ? INT16_MAX : dy < INT16_MIN ? INT16_MIN : dy);
+    packet.data32[1] = (uint32_t)dx;
     telemetry_send(state, &packet, now_us);
 }
 
-/* Account for one processed mouse report (scaled, accelerated offsets) */
+/* Account for one processed mouse report, in the units the edge estimate integrates */
 void telemetry_mouse(device_t *state, int32_t dx, int32_t dy, uint64_t now_us) {
     telemetry_t *t = &state->telemetry;
 
     if (!telemetry_streaming(state, now_us))
         return;
 
+    critical_section_enter_blocking(&telemetry_lock);
     t->motion_dx += dx;
     t->motion_dy += dy;
+    critical_section_exit(&telemetry_lock);
 
     if (now_us - t->last_motion_us >= TELEMETRY_MOTION_PERIOD_US)
         send_motion(state, now_us);
@@ -134,8 +191,7 @@ void telemetry_event(device_t *state, uint8_t event, uint8_t detail, uint16_t va
     }
 
     /* Flush pending motion first so the page sees movement and events in order */
-    if (state->telemetry.motion_dx || state->telemetry.motion_dy)
-        send_motion(state, now_us);
+    send_motion(state, now_us);
 
     uart_packet_t packet = {.data = {TELEMETRY_EVENT, event, detail, state->active_output}};
     packet.data16[2] = state->gaming_mode ? state->gaming_edge.est_x : state->pointer_x;
@@ -160,43 +216,53 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
     uint64_t now_us = time_us_64();
     uint64_t until  = now_us + (uint64_t)lease * 1000;
     uint64_t stream = (flags & TELEMETRY_SUB_STREAM) ? until : now_us;
+    uint64_t dry    = (flags & TELEMETRY_SUB_DRY_RUN) ? until : now_us;
+    bool was_streaming = telemetry_streaming(state, now_us);
 
+    critical_section_enter_blocking(&telemetry_lock);
     /* A new stream must not start with motion left over from an old one */
-    if (!telemetry_streaming(state, now_us)) {
+    if (!was_streaming) {
         t->motion_dx = 0;
         t->motion_dy = 0;
     }
-
     if (source == PACKET_SOURCE_USB) {
-        t->local_until_us = stream;
+        t->local_until_us     = stream;
+        t->dry_local_until_us = dry;
+    } else {
+        t->remote_until_us     = stream;
+        t->dry_remote_until_us = dry;
+    }
+    critical_section_exit(&telemetry_lock);
 
-        /* The mouse may be on the other board, ask it to stream to us */
+    /* The mouse may be on the other board, ask it to stream to us */
+    if (source == PACKET_SOURCE_USB) {
         packet->data[1] = PACKET_SOURCE_UART;
         queue_packet(packet->data, TELEMETRY_SUB_MSG, PACKET_DATA_LENGTH);
-    } else {
-        t->remote_until_us = stream;
     }
-
-    t->dry_run_until_us = (flags & TELEMETRY_SUB_DRY_RUN) ? until : now_us;
 }
 
 /* Telemetry produced by the other board, pass it on to our host if it asked for it */
 void handle_telemetry_msg(uart_packet_t *packet, device_t *state) {
-    if (time_us_64() < state->telemetry.local_until_us)
+    uint64_t now_us = time_us_64();
+
+    if (get_leases(state, now_us).local && queue_get_level(&state->vendor_queue_out) < VENDOR_QUEUE_LENGTH / 2)
         queue_cfg_packet(packet, state);
 }
 
 void handle_host_cursor_msg(uart_packet_t *packet, device_t *state) {
     host_hint_t *hint = &state->host_hint;
     uint32_t ttl_ms   = packet->data[7] ? packet->data[7] * 10 : HOST_CURSOR_DEFAULT_TTL_MS;
+    uint64_t until    = time_us_64() + (uint64_t)ttl_ms * 1000;
 
-    hint->x      = packet->data16[0];
-    hint->flags  = packet->data[4];
-    hint->output = packet->data[5];
-    hint->until_us = time_us_64() + (uint64_t)ttl_ms * 1000;
-
+    critical_section_enter_blocking(&telemetry_lock);
+    hint->x        = packet->data16[0];
+    hint->y        = packet->data16[1];
+    hint->flags    = packet->data[4];
+    hint->output   = packet->data[5];
+    hint->until_us = until;
     if (hint->flags & HOST_CURSOR_X_VALID)
         hint->anchor_seq++;
+    critical_section_exit(&telemetry_lock);
 
     /* The board processing the mouse needs this too */
     if (packet->data[6] == PACKET_SOURCE_USB) {

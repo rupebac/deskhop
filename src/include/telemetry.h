@@ -50,10 +50,13 @@ enum telemetry_event_e {
 #define PACKET_SOURCE_USB  0
 #define PACKET_SOURCE_UART 1
 
+/* Lease times and hint fields are written by USB handlers on core 0 and read on core 1 (mouse,
+   UART), and 64-bit values tear on the M0+. Access them only through telemetry.c, which locks. */
 typedef struct {
-    uint64_t local_until_us;   // Stream to our own host until
-    uint64_t remote_until_us;  // Stream to the other board until
-    uint64_t dry_run_until_us; // Don't switch, just report, until
+    uint64_t local_until_us;      // Stream to our own host until
+    uint64_t remote_until_us;     // Stream to the other board until
+    uint64_t dry_local_until_us;  // Our host asked for dry run until (each requester has its own,
+    uint64_t dry_remote_until_us; // so two pages on two PCs don't cancel each other)
     uint64_t last_motion_us;
     uint64_t last_edge_us;
     int32_t motion_dx;
@@ -66,6 +69,7 @@ typedef struct {
     uint32_t anchor_seq;  // Bumped when a new x arrives, applied on the mouse core
     uint32_t applied_seq;
     int16_t x;
+    int16_t y;
     uint8_t flags;
     uint8_t output;
 } host_hint_t;

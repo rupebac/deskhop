@@ -26,7 +26,7 @@
 /* Packet Queue Definitions  */
 #define UART_QUEUE_LENGTH  256
 #define HID_QUEUE_LENGTH   128
-#define VENDOR_QUEUE_LENGTH 64
+#define VENDOR_QUEUE_LENGTH 128 /* A full read (all API fields) must fit next to telemetry */
 #define KBD_QUEUE_LENGTH   128
 #define MOUSE_QUEUE_LENGTH 512
 
