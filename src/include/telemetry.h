@@ -45,6 +45,7 @@ enum telemetry_event_e {
 #define HOST_CURSOR_X_VALID  0x01 // x is the real cursor position, 0..32767 across the screen
 #define HOST_CURSOR_AT_EDGE  0x02 // Cursor sits on the edge facing the other PC
 #define HOST_CURSOR_CAPTURED 0x04 // A game/app captured or hid the cursor
+#define HOST_CURSOR_Y_VALID  0x08 // y is the real cursor height, 0..32767 (used for the arrival height)
 #define HOST_CURSOR_DEFAULT_TTL_MS 250
 
 #define PACKET_SOURCE_USB  0

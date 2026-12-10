@@ -86,10 +86,10 @@ void host_hint_get(device_t *state, uint64_t now_us, gaming_edge_host_t *host) {
 bool host_hint_y(device_t *state, uint64_t now_us, uint8_t output, int16_t *y) {
     host_hint_t hint;
 
-    if (!fresh_hint(state, now_us, output, &hint) || !(hint.flags & HOST_CURSOR_X_VALID))
+    if (!fresh_hint(state, now_us, output, &hint) || !(hint.flags & HOST_CURSOR_Y_VALID))
         return false;
 
-    *y = hint.y;
+    *y = hint.y < MIN_SCREEN_COORD ? MIN_SCREEN_COORD : hint.y > MAX_SCREEN_COORD ? MAX_SCREEN_COORD : hint.y;
     return true;
 }
 

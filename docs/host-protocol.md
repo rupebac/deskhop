@@ -58,8 +58,9 @@ board processing the mouse produces the stream; if that's the other board, it is
 `data[0]` selects the kind:
 
 **1, MOTION** (every 5 ms while the mouse moves): `data[1]` sequence, `data16[1]` summed dy (int16),
-`data32[1]` summed dx (int32). Units are DeskHop's scaled, accelerated movement units, the same
-ones the edge estimate integrates. Summing dx over a wall-to-wall sweep gives the units per screen
+`data32[1]` summed dx (int32). In gaming mode the units are raw mouse counts x 16, the same ones
+the edge estimate integrates (DeskHop's acceleration and speed don't apply, since the host gets raw
+counts). In absolute mode they are DeskHop's scaled, accelerated offsets. Summing dx over a wall-to-wall sweep gives the units per screen
 width, from which Position Scale = 32767 * 256 / units.
 
 **2, EDGE** (every 20 ms while the mouse moves): `data[1]` flags, `data16[1]` cursor estimate
@@ -84,8 +85,8 @@ The companion app on the active PC reports what it knows about the real cursor:
 | Data | Meaning |
 |------|---------|
 | `data16[0]` | x, 0..32767 across the screen that holds the shared edge |
-| `data16[1]` | y, 0..32767 (informational) |
-| `data[4]` | flags: `0x01` x valid, `0x02` cursor is on the edge facing the other PC, `0x04` cursor captured or hidden by a game/app |
+| `data16[1]` | y, 0..32767 across the same screen |
+| `data[4]` | flags: `0x01` x valid, `0x02` cursor is on the edge facing the other PC, `0x04` cursor captured or hidden by a game/app, `0x08` y valid |
 | `data[5]`, `data[6]` | ignored, stamped by the firmware (output, origin) |
 | `data[7]` | time to live in 10 ms units, `0` = 250 ms |
 
@@ -95,6 +96,8 @@ this PC. Stop when the cursor leaves; the hint expires on its own.
 While a hint is fresh and belongs to the active output:
 
 - `x` re-anchors DeskHop's estimate.
+- `y` (with `0x08`) sets the height used when switching away: the cursor arrives on the other PC at
+  that height, and "Cursor Park Position: Previous" parks it there.
 - The small edge push (`Push Required in Edge Zone`) switches only while the host says the cursor is
   at the edge. The host decides where the edge is, so multi-monitor layouts work.
 - The anywhere-on-screen gesture is off: no false switches mid-screen.

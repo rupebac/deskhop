@@ -2618,6 +2618,7 @@ const TR = {
   timer: null,
   edge: null,            // Last TELEMETRY_EDGE
   real: null,            // Real cursor x in DeskHop units (full screen only)
+  realY: null,           // Real cursor y in DeskHop units
   wall: null,            // 'L', 'R' or null, where the real cursor sits
   stroke: null,          // Sweep in progress {from, dx, t0}
   sweeps: [],            // Completed sweeps {units, ms}
@@ -2627,7 +2628,7 @@ const TR = {
   lastHint: 0,
 };
 const SUB_STREAM = 0x01, SUB_DRY_RUN = 0x02;
-const HINT_X_VALID = 0x01, HINT_AT_EDGE = 0x02;
+const HINT_X_VALID = 0x01, HINT_AT_EDGE = 0x02, HINT_Y_VALID = 0x08;
 const FIRE_NAMES = ['other', 'gesture', 'edge assist', 'host hint'];
 
 /* NaN until the value was read from DeskHop (Number('') would be 0, i.e. output A) */
@@ -2812,7 +2813,9 @@ function trOnMove(event) {
     return;
 
   const width = Math.max(1, window.innerWidth - 1);
+  const height = Math.max(1, window.innerHeight - 1);
   TR.real = Math.round(Math.max(0, Math.min(1, event.clientX / width)) * MAX_COORD);
+  TR.realY = Math.round(Math.max(0, Math.min(1, event.clientY / height)) * MAX_COORD);
   TR.lastMove = performance.now();
 
   const wall = trWallAt(event.clientX);
@@ -2975,10 +2978,10 @@ async function trSendHint(heartbeat) {
     return;
   TR.lastHint = now;
 
-  const flags = HINT_X_VALID | (TR.wall === trFacingWall() ? HINT_AT_EDGE : 0);
-  const x = TR.real;
+  const flags = HINT_X_VALID | HINT_Y_VALID | (TR.wall === trFacingWall() ? HINT_AT_EDGE : 0);
+  const x = TR.real, y = TR.realY;
   const ttl = 25;  /* x 10 ms */
-  await sendReport(packetType.hostCursorMsg, [x & 0xff, x >> 8, 0, 0, flags, 0, 0, ttl]);
+  await sendReport(packetType.hostCursorMsg, [x & 0xff, x >> 8, y & 0xff, y >> 8, flags, 0, 0, ttl]);
 }
 
 document.addEventListener('mousemove', trOnMove);
@@ -2987,6 +2990,7 @@ document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement) {
     document.getElementById('tr-overlay').style.display = '';
     TR.real = null;
+    TR.realY = null;
     TR.wall = null;
     TR.stroke = null;
     trRender();
