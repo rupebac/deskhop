@@ -546,6 +546,7 @@ function trPauseConfirm() {
 
 /* Entering or leaving the calibration screen changes whether switching is paused */
 async function trCalibrationModeChanged() {
+  TR.desk = document.fullscreenElement ? await trDesktop() : null;
   const paused = trCalibrating();
   if (paused && !TR.wiz && !TR.align)
     TR.mode === 'align' ? trAlignStart() : trWizStart();
@@ -563,10 +564,18 @@ async function trCalibrationModeChanged() {
 /* Fractional display scaling can stop the cursor a pixel short of the last column */
 const WALL_MARGIN_PX = 2;
 
+/* On multi-monitor Linux DeskHop's coordinates span the whole desktop. A monitor edge is only a
+   wall where it is also the desktop's edge; elsewhere the cursor moves on to the next monitor. */
+function trDesk() {
+  return TR.desk || {width: window.innerWidth, height: window.innerHeight, screenWidth: window.innerWidth,
+                     screenHeight: window.innerHeight, offsetX: 0, offsetY: 0};
+}
+
 function trWallAt(clientX) {
-  if (clientX <= WALL_MARGIN_PX - 1)
+  const d = trDesk();
+  if (clientX <= WALL_MARGIN_PX - 1 && d.offsetX === 0)
     return 'L';
-  if (clientX >= window.innerWidth - WALL_MARGIN_PX)
+  if (clientX >= window.innerWidth - WALL_MARGIN_PX && d.offsetX + d.screenWidth >= d.width)
     return 'R';
   return null;
 }
@@ -575,10 +584,11 @@ function trOnMove(event) {
   if (document.fullscreenElement !== document.getElementById('tr-overlay'))
     return;
 
-  const width = Math.max(1, window.innerWidth - 1);
-  const height = Math.max(1, window.innerHeight - 1);
-  TR.real = Math.round(Math.max(0, Math.min(1, event.clientX / width)) * MAX_COORD);
-  TR.realY = Math.round(Math.max(0, Math.min(1, event.clientY / height)) * MAX_COORD);
+  /* In the same 0..32767 space as DeskHop's estimate: the whole desktop on multi-monitor Linux */
+  const d = trDesk();
+  const width = Math.max(1, d.width - 1), height = Math.max(1, d.height - 1);
+  TR.real = Math.round(Math.max(0, Math.min(1, (d.offsetX + event.clientX) / width)) * MAX_COORD);
+  TR.realY = Math.round(Math.max(0, Math.min(1, (d.offsetY + event.clientY) / height)) * MAX_COORD);
   TR.lastMove = performance.now();
 
   const wall = trWallAt(event.clientX);
@@ -697,7 +707,10 @@ function trFitCurve() {
 
   const [slow, mid, fast] = g.map(clampScale);
   const widths = rows.map(a => a[0] * slow + a[1] * mid + a[2] * fast);
-  return {slow, mid, fast, spread: spreadOf(widths)};
+  /* Real pointer acceleration never decreases with speed: keep slow <= mid <= fast */
+  const monoSlow = Math.min(slow, mid), monoFast = Math.max(fast, mid);
+  const monoWidths = rows.map(a => a[0] * monoSlow + a[1] * mid + a[2] * monoFast);
+  return {slow: monoSlow, mid, fast: monoFast, spread: spreadOf(monoWidths)};
 }
 
 function trSuggestion() {
@@ -707,6 +720,11 @@ function trSuggestion() {
     result.scale = clampScale(MAX_COORD * 256 / units);
     result.flatSpread = spreadOf(TR.sweeps.map(s => s.units));
     result.curve = trFitCurve();
+
+    /* A flat OS (no acceleration) or a curve that barely helps: keep one clean scale, so noise
+       in the sweeps doesn't turn into a wobbly curve */
+    if (result.curve && (result.flatSpread <= 6 || result.flatSpread - result.curve.spread < 3))
+      result.curve = null;
   }
   /* The push at the edge counts movement past DeskHop's estimated edge. When the estimate runs
      ahead, that starts before the real cursor arrives, so the push must cover how far ahead it
@@ -765,7 +783,7 @@ function trResetCalibration() {
 /* The area DeskHop's 0..32767 coordinates cover, in CSS pixels, and this screen's width */
 async function trDesktop() {
   const screenWidth = window.innerWidth, screenHeight = window.innerHeight;
-  const single = {width: screenWidth, height: screenHeight, screenWidth};
+  const single = {width: screenWidth, height: screenHeight, screenWidth, screenHeight, offsetX: 0, offsetY: 0};
 
   if (!/Linux/i.test(navigator.userAgent) || /Android/i.test(navigator.userAgent) || !('getScreenDetails' in window))
     return single;
@@ -776,7 +794,9 @@ async function trDesktop() {
     const screens = details.screens;
     const left = Math.min(...screens.map(s => s.left)), top = Math.min(...screens.map(s => s.top));
     const right = Math.max(...screens.map(s => s.left + s.width)), bottom = Math.max(...screens.map(s => s.top + s.height));
-    return {width: right - left, height: bottom - top, screenWidth: details.currentScreen.width};
+    const current = details.currentScreen;
+    return {width: right - left, height: bottom - top, screenWidth: current.width, screenHeight: current.height,
+            offsetX: current.left - left, offsetY: current.top - top};
   } catch (error) {
     console.warn('Screen layout not available, using this screen only', error);
     return single;
@@ -795,7 +815,7 @@ async function trApplyCalibration() {
                : s.scale ? [[trKey(16), s.scale], [trKey(20), 0], [trKey(21), 0]] : [];
   /* DeskHop's coordinates span what an absolute mouse covers on this OS: on Linux (X11) the whole
      desktop with all monitors, on macOS and Windows one screen. The sweeps measured one screen. */
-  const desk = await trDesktop();
+  const desk = TR.desk || await trDesktop();
   const widthFactor = desk.screenWidth / desk.width;  /* < 1 when monitors sit side by side */
   if (widthFactor !== 1)
     for (const entry of scales)
@@ -827,7 +847,7 @@ async function trApplyCalibration() {
   TR.drift = [];
   TR.ahead = [];
   trShowCalibration();
-  return true;
+  return {scales: scales.map(([, v]) => v), push: s.push};
 }
 
 /* Act as a companion app: report the real cursor so DeskHop knows exactly where the edge is */
@@ -893,9 +913,15 @@ function trWizStart() {
   trWizRender();
 }
 
+function trWizHideButtons() {
+  for (const id of ['tr-wiz-apply', 'tr-wiz-again', 'tr-wiz-skip', 'tr-wiz-align'])
+    el(id).style.display = 'none';
+}
+
 function trWizStop() {
   TR.wiz = null;
   TR.align = null;
+  trWizHideButtons();
   for (const id of ['tr-wiz-wall', 'tr-ghost'])
     el(id).style.display = 'none';
 }
@@ -1010,8 +1036,12 @@ function trWizRender() {
     el('tr-ghost').style.display = 'none';
   }
 
+  const d = trDesk();
   if (isNaN(trParams().pos))
     warning = 'Waiting for the settings from DeskHop (click Connect / Read if this stays).';
+  else if (w.step <= 2 && (d.offsetX > 0 || d.offsetX + d.screenWidth < d.width))
+    warning = 'This monitor has another one beside it, so its side edges are not walls. Calibrate on a monitor ' +
+              'that touches both the left and right edge of the desktop (stacked monitors are fine).';
   else if (w.step < 5 && TR.edge && !(TR.edge.flags & 0x01))
     warning = 'DeskHop is not in gaming mode, calibration only applies to gaming mode (Left Ctrl + Right Shift + G).';
 
@@ -1028,14 +1058,17 @@ function trWizRender() {
 }
 
 async function trWizApply() {
-  const s = trSuggestion();
-  if (!(await trApplyCalibration()))
+  const saved_ = await trApplyCalibration();
+  if (!saved_)
     return;
 
-  /* Saved: leave the calibration screen, which also turns switching back on */
-  const scale = s.curve ? `Position Scale ${s.curve.slow} / ${s.curve.mid} / ${s.curve.fast} (slow / medium / fast)`
-                        : s.scale && `Position Scale ${s.scale}`;
-  const saved = [scale, s.push && `Push Required ${s.push}`].filter(Boolean).join(', ');
+  /* Show what was actually saved (scaled to the whole desktop on multi-monitor Linux) */
+  const [mid, slow, fast] = saved_.scales;
+  const scale = mid && (slow || fast) ? `Position Scale ${slow} / ${mid} / ${fast} (slow / medium / fast)`
+                                      : mid && `Position Scale ${mid}`;
+  const saved = [scale, saved_.push && `Push Required ${saved_.push}`].filter(Boolean).join(', ');
+  if (!TR.wiz)
+    return;
   TR.wiz.saved = `Saved ${saved} on both boards.<br /><br />` +
     'Optional next step on the PC with the <b>taller</b> screen(s): <b>Line up heights</b>, so the cursor ' +
     'arrives on the other PC at the height it left. Otherwise click Close.';
@@ -1056,7 +1089,7 @@ function trAlignStart() {
     document.activeElement.blur();
   TR.wiz = null;
   TR.align = {phase: 'top', synced: false, top: null, bottom: null};
-  el('tr-wiz-align').style.display = 'none';
+  trWizHideButtons();
   el('tr-wiz-meter').style.display = 'none';
   el('tr-overlay-cal').style.display = 'none';
   el('tr-wiz-steps').innerHTML = '';
