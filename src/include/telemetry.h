@@ -10,11 +10,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define HOST_API_VERSION 3
+#define HOST_API_VERSION 4
 
 /* TELEMETRY_SUB_MSG data[0] flags */
 #define TELEMETRY_SUB_STREAM  0x01 // Stream telemetry to the requesting host
-#define TELEMETRY_SUB_DRY_RUN 0x02 // Decide switches but don't perform them
+#define TELEMETRY_SUB_DRY_RUN 0x02 // Decide switches but don't perform them (extends, never shortens)
+#define TELEMETRY_SUB_RELEASE 0x04 // Explicitly end dry run now (a page leaving calibration)
 
 /* TELEMETRY_MSG data[0] kinds */
 enum telemetry_kind_e {

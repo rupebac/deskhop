@@ -5,7 +5,7 @@ usage page `0xFF00`, usage `0x10`, report ID `6`. Config mode uses VID/PID `0x2E
 same interface. Any program on the host can open it without drivers (WebHID in Chromium, hidapi,
 IOHIDManager on macOS, `/dev/hidraw*` on Linux with a udev `uaccess` rule).
 
-Host protocol version: read API field 89 (currently `3`: adds the SPEED and POSITION telemetry kinds).
+Host protocol version: read API field 89 (currently `4`: SPEED and POSITION telemetry, dry run release flag).
 
 ## Framing
 
@@ -46,11 +46,14 @@ Live state for discovery (read-only):
 
 | Data | Meaning |
 |------|---------|
-| `data[0]` | flags: `0x01` stream telemetry, `0x02` dry run (decide switches, don't switch) |
+| `data[0]` | flags: `0x01` stream telemetry, `0x02` dry run (decide switches, don't switch), `0x04` release dry run now |
 | `data[1]` | ignored, stamped by the firmware |
 | `data16[1]` (bytes 2..3) | lease in ms, max 5000 |
 
-The subscription expires after the lease; renew it about every second. Flags `0` cancel it. The
+The subscription expires after the lease; renew it about every second. Flags `0` stop streaming.
+Dry run only ever extends: renewals without `0x02` (another tab, another tool) don't end it. It ends
+when its lease runs out or when a requester sends `0x04`, which the config page does when leaving
+calibration. The
 board processing the mouse produces the stream; if that's the other board, it is relayed.
 
 ## TELEMETRY (28): DeskHop to host

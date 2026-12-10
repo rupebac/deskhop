@@ -244,7 +244,10 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
     uint64_t now_us = time_us_64();
     uint64_t until  = now_us + (uint64_t)lease * 1000;
     uint64_t stream = (flags & TELEMETRY_SUB_STREAM) ? until : now_us;
-    uint64_t dry    = (flags & TELEMETRY_SUB_DRY_RUN) ? until : now_us;
+    /* Several pages may subscribe through the same board (two tabs, an app): a renewal without dry
+       run must not cancel another one's pause. Dry run only extends, and ends on its lease or an
+       explicit release. */
+    bool dry_on = flags & TELEMETRY_SUB_DRY_RUN, dry_off = flags & TELEMETRY_SUB_RELEASE;
     bool was_streaming = telemetry_streaming(state, now_us);
 
     critical_section_enter_blocking(&telemetry_lock);
@@ -254,13 +257,16 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
         t->motion_dy = 0;
         t->motion_speed[0] = t->motion_speed[1] = t->motion_speed[2] = 0;
     }
-    if (source == PACKET_SOURCE_USB) {
-        t->local_until_us     = stream;
-        t->dry_local_until_us = dry;
-    } else {
-        t->remote_until_us     = stream;
-        t->dry_remote_until_us = dry;
-    }
+    uint64_t *dry_until = source == PACKET_SOURCE_USB ? &t->dry_local_until_us : &t->dry_remote_until_us;
+    if (source == PACKET_SOURCE_USB)
+        t->local_until_us = stream > t->local_until_us || !(flags & TELEMETRY_SUB_STREAM) ? stream : t->local_until_us;
+    else
+        t->remote_until_us = stream > t->remote_until_us || !(flags & TELEMETRY_SUB_STREAM) ? stream : t->remote_until_us;
+
+    if (dry_on && until > *dry_until)
+        *dry_until = until;
+    else if (dry_off)
+        *dry_until = now_us;
     critical_section_exit(&telemetry_lock);
 
     /* The mouse may be on the other board, ask it to stream to us */
