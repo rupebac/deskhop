@@ -387,6 +387,9 @@ function trHandleTelemetry(view) {
     const dx = view.getInt32(7, true);
     if (TR.stroke)
       TR.stroke.dx += dx;
+  } else if (kind === 5) {  /* POSITION */
+    TR.pos = {active: view.getUint8(4), x: view.getUint16(5, true), y: view.getUint16(7, true)};
+    trAlignUpdate();
   } else if (kind === 4) {  /* SPEED: the same dx split over slow / mid / fast */
     if (TR.stroke)
       for (let k = 0; k < 3; k++)
@@ -834,6 +837,8 @@ function wallName(wall) { return wall === 'L' ? 'left' : 'right'; }
 function el(id) { return document.getElementById(id); }
 
 function trWizStart() {
+  TR.align = null;
+  el('tr-wiz-align').style.display = 'none';
   trResetCalibration();
   TR.wiz = {step: 1, sweepBase: 0, driftBase: 0, switched: false};
   trWizRender();
@@ -841,6 +846,7 @@ function trWizStart() {
 
 function trWizStop() {
   TR.wiz = null;
+  TR.align = null;
   for (const id of ['tr-wiz-wall', 'tr-ghost'])
     el(id).style.display = 'none';
 }
@@ -977,7 +983,131 @@ async function trWizApply() {
   const scale = s.curve ? `Position Scale ${s.curve.slow} / ${s.curve.mid} / ${s.curve.fast} (slow / medium / fast)`
                         : s.scale && `Position Scale ${s.scale}`;
   const saved = [scale, s.push && `Push Required ${s.push}`].filter(Boolean).join(', ');
-  el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards. Switching is back on.`;
+  el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards.<br /><br />` +
+    'Optional next step on the PC with the <b>taller</b> screen(s): line up the heights, so the cursor ' +
+    'arrives on the other PC at the height it left. Otherwise click Close.';
   el('tr-wiz-apply').style.display = 'none';
-  setTimeout(() => document.fullscreenElement && document.exitFullscreen(), 1500);
+  el('tr-wiz-again').style.display = 'none';
+  el('tr-wiz-align').style.display = 'inline-block';
 }
+
+/* ---------- Line up heights with the other PC (border calibration) ----------
+   Uses DeskHop's height estimate, streamed as POSITION telemetry, so it works on every monitor of
+   this PC even though the page is full screen on one. Space marks a height: the page keeps the
+   keyboard focus wherever the cursor is. Top first (pushed to the top to re-sync), then bottom. */
+
+const ALIGN_WALL = 300;  /* how close to the top/bottom counts as "pushed against it" */
+const ALIGN_TITLES = {top: 'Line up the top', bottom: 'Line up the bottom'};
+
+function trAlignStart() {
+  /* Space must mark heights, not press the button that started this */
+  if (document.activeElement && document.activeElement.blur)
+    document.activeElement.blur();
+  TR.wiz = null;
+  TR.align = {phase: 'top', synced: false, top: null, bottom: null};
+  el('tr-wiz-align').style.display = 'none';
+  el('tr-wiz-meter').style.display = 'none';
+  el('tr-overlay-cal').style.display = 'none';
+  el('tr-wiz-steps').innerHTML = '';
+  el('tr-ghost').style.display = 'none';
+  el('tr-wiz-wall').style.display = 'none';
+  trAlignRender();
+}
+
+function trAlignUpdate() {
+  const a = TR.align;
+  if (!a || !TR.pos || a.phase === 'done')
+    return;
+  if (TR.pos.active === trRole()) {
+    if (a.phase === 'top' && TR.pos.y <= ALIGN_WALL)
+      a.synced = true;
+    if (a.phase === 'bottom' && TR.pos.y >= MAX_COORD - ALIGN_WALL)
+      a.synced = true;
+  }
+  trAlignRender();
+}
+
+function trAlignRender() {
+  const a = TR.align;
+  if (!a)
+    return;
+
+  const here = TR.pos && TR.pos.active === trRole();
+  const y = TR.pos ? TR.pos.y : null;
+  let text = '', warning = '';
+
+  if (a.phase === 'top')
+    text = !a.synced
+      ? 'Push the cursor up against the <b>very top</b> of this PC\'s desktop (the top of your highest screen).'
+      : 'Now move down until the cursor is level with the <b>top edge of the other PC\'s screen</b>, then press <b>Space</b>.';
+  else if (a.phase === 'bottom')
+    text = !a.synced
+      ? 'Push the cursor down against the <b>very bottom</b> of this PC\'s desktop (the bottom of your lowest screen).'
+      : 'Now move up until the cursor is level with the <b>bottom edge of the other PC\'s screen</b>, then press <b>Space</b>.';
+  else
+    text = a.result;
+
+  if (a.phase !== 'done' && !here)
+    warning = 'Move the cursor back to this PC.';
+
+  el('tr-wiz-title').textContent = a.phase === 'done' ? 'Heights lined up' : ALIGN_TITLES[a.phase];
+  el('tr-wiz-text').innerHTML = text;
+  el('tr-wiz-progress').innerHTML = a.phase === 'done' ? '' :
+    `height ${y === null ? '?' : Math.round(y / MAX_COORD * 100)}% of this desktop` +
+    (a.top !== null ? ` · top set at ${Math.round(a.top / MAX_COORD * 100)}%` : '');
+  el('tr-wiz-warning').textContent = warning;
+}
+
+async function trAlignMark() {
+  const a = TR.align;
+  if (!a || !a.synced || !TR.pos || TR.pos.active !== trRole())
+    return;
+
+  if (a.phase === 'top') {
+    a.top = TR.pos.y;
+    a.phase = 'bottom';
+    a.synced = false;
+    trAlignRender();
+    return;
+  }
+
+  a.bottom = TR.pos.y;
+  if (a.bottom <= a.top + 1000) {
+    a.phase = 'top';
+    a.synced = false;
+    a.top = a.bottom = null;
+    el('tr-wiz-warning').textContent = 'The bottom must be well below the top. Starting over.';
+    return;
+  }
+
+  /* This PC's desktop is the taller one: the other PC's screen spans [top, bottom] here, and the
+     other PC maps its full height */
+  const other = trRole() === 1 ? 0 : 1;
+  const base = role => (role === 1 ? 40 : 10);
+  const updates = [[base(trRole()) + 4, a.top], [base(trRole()) + 5, a.bottom], [base(other) + 4, 0], [base(other) + 5, MAX_COORD]];
+
+  for (const [key, value] of updates) {
+    const element = document.querySelector(`[data-key="${key}"]`);
+    if (!element)
+      continue;
+    element.value = value;
+    if (!(await valueChangedHandler(element)))
+      return;
+  }
+  if (!(await sendReport(packetType.saveConfigMsg, [], true))) {
+    alert('Could not save to DeskHop. Check the connection and try again.');
+    return;
+  }
+
+  a.phase = 'done';
+  a.result = `Saved: the other PC's screen spans ${Math.round(a.top / MAX_COORD * 100)}% to ` +
+             `${Math.round(a.bottom / MAX_COORD * 100)}% of this desktop's height. Close and try switching.`;
+  trAlignRender();
+}
+
+document.addEventListener('keydown', event => {
+  if (TR.align && event.code === 'Space') {
+    event.preventDefault();
+    trAlignMark();
+  }
+});
