@@ -232,6 +232,17 @@ void switch_virtual_desktop(device_t *state, output_t *output, int new_index, in
        '---------'    '---------'  |  '---------'    '---------'    '---------'
           )___(          )___(     |     )___(          )___(          )___(
 */
+/* While the config page is tuning transitions, report the switch instead of doing it */
+static bool dry_run_switch(device_t *state, int direction) {
+    if (!telemetry_dry_run(state, time_us_64()))
+        return false;
+
+    uint8_t reason = state->gaming_mode ? state->gaming_edge.last_fire : GAMING_FIRE_NONE;
+    state->gaming_edge.last_fire = GAMING_FIRE_NONE;
+    telemetry_event(state, TELEMETRY_EV_WOULD_SWITCH, reason, direction);
+    return true;
+}
+
 void do_screen_switch(device_t *state, int direction) {
     output_t *output = &state->config.output[state->active_output];
 
@@ -247,18 +258,18 @@ void do_screen_switch(device_t *state, int direction) {
     if (output->pos != direction) {
         if (output->screen_index == 1) { /* We are at the border -> switch outputs */
             /* No switching allowed if mouse button is held. Should only apply to the border! */
-            if (state->mouse_buttons)
+            if (state->mouse_buttons || dry_run_switch(state, direction))
                 return;
 
             switch_to_another_pc(state, direction);
         }
         /* If here, this output has multiple desktops and we are not on the main one */
-        else
+        else if (!dry_run_switch(state, direction))
             switch_virtual_desktop(state, output, output->screen_index - 1, direction);
     }
 
     /* We want to jump away from the other computer, only possible if there is another screen to jump to */
-    else if (output->screen_index < output->screen_count)
+    else if (output->screen_index < output->screen_count && !dry_run_switch(state, direction))
         switch_virtual_desktop(state, output, output->screen_index + 1, direction);
 }
 
@@ -276,10 +287,16 @@ void extract_report_values(uint8_t *raw_report, int len, device_t *state, mouse_
     if (iface->protocol == HID_PROTOCOL_BOOT) {
         hid_mouse_report_t *mouse_report = (hid_mouse_report_t *)raw_report;
 
+        /* Boot reports are buttons, x, y and optionally wheel and pan */
+        if (len < 3) {
+            values->buttons = state->mouse_buttons;
+            return;
+        }
+
         values->move_x  = mouse_report->x;
         values->move_y  = mouse_report->y;
-        values->wheel   = mouse_report->wheel;
-        values->pan     = mouse_report->pan;
+        values->wheel   = len > 3 ? mouse_report->wheel : 0;
+        values->pan     = len > 4 ? mouse_report->pan : 0;
         values->buttons = mouse_report->buttons;
         return;
     }
@@ -355,15 +372,10 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     if (switch_direction == NONE)
         return;
 
-    /* While the config page is tuning transitions, only report what would have happened */
-    if (telemetry_dry_run(state, now_us)) {
-        uint8_t reason = state->gaming_mode ? state->gaming_edge.last_fire : GAMING_FIRE_NONE;
-        state->gaming_edge.last_fire = GAMING_FIRE_NONE;
-        telemetry_event(state, TELEMETRY_EV_WOULD_SWITCH, reason, switch_direction);
-        return;
-    }
-
     do_screen_switch(state, switch_direction);
+
+    /* A decision that didn't lead to a switch (lock, button held) must not label a later one */
+    state->gaming_edge.last_fire = GAMING_FIRE_NONE;
 }
 
 /* ==================================================== *
