@@ -103,6 +103,9 @@ void handle_gaming_edge_cal_msg(uart_packet_t *packet, device_t *state) {
 
 void gaming_edge_cal_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
     bool active = gaming_edge_calibrating(&state->gaming_edge, time_us_64());
+    /* Absolute mode already knows the cursor position, so the scale only means something in gaming mode. */
+    if (!active && !state->gaming_mode)
+        return;
     uart_packet_t command = {.data = {active ? CAL_FINISH : CAL_START, state->active_output}};
     /* Keep FINISH ahead of a locally measured RESULT in the UART FIFO. */
     queue_packet(command.data, GAMING_EDGE_CAL_MSG, 2);
@@ -126,8 +129,15 @@ void switchlock_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
 }
 
 /* This key combo toggles gaming mode */
-void toggle_gaming_mode_handler(device_t *state, hid_keyboard_report_t *report) {
+/* Leaving absolute mode, pointer_x is the real cursor position, so start the estimate there. */
+static void reset_gaming_edge(device_t *state, bool entering_gaming) {
     gaming_edge_reset(&state->gaming_edge);
+    if (entering_gaming && !state->relative_mouse)
+        state->gaming_edge.est_x = state->pointer_x;
+}
+
+void toggle_gaming_mode_handler(device_t *state, hid_keyboard_report_t *report) {
+    reset_gaming_edge(state, !state->gaming_mode);
     state->gaming_mode ^= 1;
     send_value(state->gaming_mode, GAMING_MODE_MSG);
 };
@@ -340,7 +350,7 @@ void handle_proxy_msg(uart_packet_t *packet, device_t *state) {
 /* Process relative mouse command */
 void handle_toggle_gaming_msg(uart_packet_t *packet, device_t *state) {
     if (state->gaming_mode != (bool)packet->data[0])
-        gaming_edge_reset(&state->gaming_edge);
+        reset_gaming_edge(state, packet->data[0]);
     state->gaming_mode = packet->data[0];
 }
 
