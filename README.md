@@ -124,7 +124,11 @@ To make use of this feature, first set up the OS for each output in config (sinc
 
 ### Gaming Mode
 
-If you're gaming, there is a chance your game might not work properly with absolute mouse mode. To address that issue, a **gaming mode** is introduced, toggled by ```LEFT CTRL + RIGHT SHIFT + G```. When in gaming mode, you are locked to the current screen and your mouse behaves like a standard relative mouse. This should also fix various virtual machine issues, currently unsupported operating systems etc.
+Press `Left Ctrl + Right Shift + G` to toggle gaming mode. It sends relative mouse movement for games and virtual machines. Mouse switching is off by default. To use it, turn on **Enable Edge Switching in Gaming Mode** in the configuration page.
+
+Push horizontally toward the other PC to switch. A sustained push works from anywhere on the screen. Recent movement counts more, so a short pause or a small reversal is fine. **Edge Assist** lets a smaller push switch when DeskHop estimates the cursor is already near the shared edge. Each output has its own sensitivity settings. **Sync Cursor to Entry Edge** places the cursor at the shared edge on arrival with one absolute report. You can turn this off for games that require exclusively relative input on arrival.
+
+To calibrate edge assist, park the cursor at the edge **away from the other PC** and press `Right Shift + F12 + G`. Release the keys, move to the edge **facing the other PC**, then press the same chord again within 20 seconds. The LEDs blink on each press. DeskHop saves the scale for that output on both boards. Repeat on the other PC to calibrate its scale.
 
 ### Screensaver
 
@@ -243,7 +247,8 @@ _Usage_:
 - ```Right CTRL + Right ALT``` - Toggle slower mouse mode
 - ```Right CTRL + K``` - Lock/Unlock mouse desktop switching
 - ```Right CTRL + L``` - Lock both outputs at once (set output OS before, see shortcuts below)
-- ~~```Left Shift```~~ ```Left CTRL + Right Shift + G``` - Toggle gaming mode (lock to screen, act as standard mouse)
+- `Left Ctrl + Right Shift + G` - Toggle gaming mode
+- `Right Shift + F12 + G` - Start or finish gaming edge calibration for the current output
 - ```Left CTRL + Right Shift + S``` - Enable screensaver
 - ```Left CTRL + Right Shift + X``` - Disable screensaver
 - ```Left CTRL + Caps Lock``` - Switch between outputs
