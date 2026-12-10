@@ -15,6 +15,7 @@
 #define MACOS_SWITCH_MOVE_X 10
 #define MACOS_SWITCH_MOVE_COUNT 5
 #define ACCEL_POINTS 7
+#define MOUSE_ITF_SWITCH_GAP_US 2000
 
 /* Check if our upcoming mouse movement would result in having to switch outputs */
 enum screen_pos_e is_screen_switch_needed(int position, int offset) {
@@ -419,6 +420,8 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
  * ==================================================== */
 
 void process_mouse_queue_task(device_t *state) {
+    static uint8_t last_interface = UINT8_MAX;
+    static uint64_t last_submission_us;
     mouse_report_t report = {0};
 
     /* We need to be connected to the host to send messages */
@@ -433,17 +436,21 @@ void process_mouse_queue_task(device_t *state) {
     if (tud_suspended())
         tud_remote_wakeup();
 
-    /* If it's not ready, we'll try on the next pass */
-    if (!tud_hid_n_ready(ITF_NUM_HID))
+    uint8_t interface = report.mode == RELATIVE ? ITF_NUM_HID_REL_M : ITF_NUM_HID;
+    if (!tud_hid_n_ready(interface))
         return;
 
-    /* Try sending it to the host, if it's successful */
-    bool succeeded
-        = tud_mouse_report(report.mode, report.buttons, report.x, report.y, report.wheel, report.pan);
+    /* Independent endpoints can be polled out of order across a mode change. */
+    if (last_interface != UINT8_MAX && interface != last_interface &&
+        (!tud_hid_n_ready(last_interface) || time_us_64() - last_submission_us < MOUSE_ITF_SWITCH_GAP_US))
+        return;
 
-    /* ... then we can remove it from the queue */
-    if (succeeded)
+    uint8_t report_id = report.mode == RELATIVE ? REPORT_ID_RELMOUSE : REPORT_ID_MOUSE;
+    if (tud_hid_n_report(interface, report_id, &report, sizeof(report))) {
+        last_submission_us = time_us_64();
+        last_interface = interface;
         queue_try_remove(&state->mouse_queue, &report);
+    }
 }
 
 void queue_mouse_report(mouse_report_t *report, device_t *state) {
