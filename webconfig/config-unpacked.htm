@@ -2591,6 +2591,7 @@ const TR = {
   stroke: null,          // Sweep in progress {from, dx, t0}
   sweeps: [],            // Completed sweeps {units, ms}
   drift: [],             // |estimate - facing edge| when the real cursor hits the facing wall
+  ahead: [],             // How far the real cursor still was from the facing wall when the estimate entered the zone
   lastMove: 0,
   lastHint: 0,
 };
@@ -2651,12 +2652,14 @@ function trHandleTelemetry(view) {
     if (TR.stroke)
       TR.stroke.dx += dx;
   } else if (kind === 2) {  /* EDGE */
+    const wasInZone = TR.edge && (TR.edge.flags & 0x08);
     TR.edge = {
       flags: view.getUint8(4),
       est: view.getUint16(5, true),
       push: view.getUint16(7, true),
       pressure: view.getUint16(9, true),
     };
+    trTrackAhead(wasInZone);
     trRender();
   } else if (kind === 3) {  /* EVENT */
     trEvent(view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint16(7, true), view.getUint16(9, true));
@@ -2785,6 +2788,21 @@ function trWallChange(from, to) {
   trShowCalibration();
 }
 
+/* The estimate running ahead of the real cursor is what causes early switches mid-screen:
+   record how far from the facing wall the real cursor was when the estimate entered the zone. */
+function trTrackAhead(wasInZone) {
+  const inZone = TR.edge.flags & 0x08;
+  if (!inZone || wasInZone || TR.real === null || (TR.edge.flags & 0x40))
+    return;
+
+  const distance = trFacingWall() === 'R' ? MAX_COORD - TR.real : TR.real;
+  const zone = trParams().zone;
+  if (distance > zone) {
+    TR.ahead.push(distance - zone);
+    trShowCalibration();
+  }
+}
+
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)];
@@ -2825,6 +2843,9 @@ function trShowCalibration() {
     lines.push(`estimate error at the facing wall: median ${median(TR.drift)}, worst ${Math.max(...TR.drift)} (${TR.drift.length} hits)`);
   if (s.zone)
     lines.push(`suggested Edge Zone Width: ${s.zone} (now ${p.zone})`);
+  if (TR.ahead.length)
+    lines.push(`estimate ran AHEAD of the cursor ${TR.ahead.length}x (worst ${Math.max(...TR.ahead)} units): ` +
+               'a smaller Position Scale or Edge Zone avoids early switches');
   if (!lines.length)
     lines.push('No sweeps yet.');
 
@@ -2836,6 +2857,7 @@ function trShowCalibration() {
 function trResetCalibration() {
   TR.sweeps = [];
   TR.drift = [];
+  TR.ahead = [];
   trShowCalibration();
 }
 
@@ -2857,6 +2879,7 @@ async function trApplyCalibration() {
 
   /* New scale changes the estimate error, measure again */
   TR.drift = [];
+  TR.ahead = [];
   trShowCalibration();
 }
 
