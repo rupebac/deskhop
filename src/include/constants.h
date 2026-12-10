@@ -22,10 +22,18 @@
  *  HID Interface Numbers
  *==============================================================================*/
 
+/* HID interface numbers double as TinyUSB HID instance numbers, which are assigned
+   in descriptor order, so the three HID interfaces must stay first and in this order. */
 #define ITF_NUM_HID        0
 #define ITF_NUM_HID_REL_M  1
-#define ITF_NUM_HID_VENDOR 1
-#define ITF_NUM_MSC        2
+#define ITF_NUM_HID_VENDOR 2
+
+#ifdef DH_DEBUG
+#define ITF_NUM_CDC        3 /* CDC uses two interfaces: 3 and 4 */
+#define ITF_NUM_MSC        5
+#else
+#define ITF_NUM_MSC        3
+#endif
 
 /*==============================================================================
  *  Mouse Modes

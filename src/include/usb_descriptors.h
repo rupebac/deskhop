@@ -36,7 +36,7 @@
   .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,\
   .idVendor  = vid,\
   .idProduct = pid,\
-  .bcdDevice = 0x0100,\
+  .bcdDevice = 0x0101, /* Bumped when the interface layout changes */\
   .iManufacturer = 0x01,\
   .iProduct      = 0x02,\
   .iSerialNumber = 0x03,\
