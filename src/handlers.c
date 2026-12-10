@@ -56,6 +56,58 @@ void screen_border_hotkey_handler(device_t *state, hid_keyboard_report_t *report
     queue_packet((uint8_t *)border, SYNC_BORDERS_MSG, sizeof(border_size_t));
 };
 
+enum calibration_action { CAL_START = 1, CAL_FINISH, CAL_RESULT };
+
+/* Both boards arm the same output. Only the board processing raw mouse input
+ * measures travel. A forwarded USB report never contributes to calibration. */
+void handle_gaming_edge_cal_msg(uart_packet_t *packet, device_t *state) {
+    uint8_t action = packet->data[0];
+    uint8_t id = packet->data[1];
+    if (id >= NUM_SCREENS)
+        return;
+
+    uint64_t now = time_us_64();
+    uint16_t scale;
+    if (action == CAL_RESULT) {
+        scale = packet->data16[1];
+        if (scale < 32 || scale > 4096)
+            return;
+    } else {
+        if (id != state->active_output)
+            return;
+        if (action == CAL_START) {
+            gaming_edge_start_calibration(&state->gaming_edge, now);
+            return;
+        }
+        if (action != CAL_FINISH)
+            return;
+
+        scale = gaming_edge_finish_calibration(&state->gaming_edge, now);
+        if (!scale)
+            return;
+
+        uart_packet_t result = {.data = {CAL_RESULT, id}};
+        result.data16[1] = scale;
+        queue_packet(result.data, GAMING_EDGE_CAL_MSG, 4);
+    }
+
+    output_t *output = &state->config.output[id];
+    output->gaming_edge_scale_q8 = scale;
+    if (id == state->active_output) {
+        state->gaming_edge.est_x = output->pos == LEFT ? MAX_SCREEN_COORD : MIN_SCREEN_COORD;
+        state->gaming_edge.fraction_q8 = 0;
+    }
+    save_config(state);
+}
+
+void gaming_edge_cal_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
+    bool active = gaming_edge_calibrating(&state->gaming_edge, time_us_64());
+    uart_packet_t command = {.data = {active ? CAL_FINISH : CAL_START, state->active_output}};
+    /* Keep FINISH ahead of a locally measured RESULT in the UART FIFO. */
+    queue_packet(command.data, GAMING_EDGE_CAL_MSG, 2);
+    handle_gaming_edge_cal_msg(&command, state);
+}
+
 /* This key combo puts board A in firmware upgrade mode */
 void fw_upgrade_hotkey_handler_A(device_t *state, hid_keyboard_report_t *report) {
     reset_usb_boot(1 << PICO_DEFAULT_LED_PIN, 0);
@@ -186,9 +238,12 @@ void handle_mouse_abs_uart_msg(uart_packet_t *packet, device_t *state) {
     mouse_report_t *mouse_report = (mouse_report_t *)packet->data;
     queue_mouse_report(mouse_report, state);
 
-    state->pointer_x       = mouse_report->x;
-    state->pointer_y       = mouse_report->y;
-    state->mouse_buttons   = mouse_report->buttons;
+    /* A keyboard hotkey on this board may use these coordinates for arrival. */
+    if (!state->gaming_mode || mouse_report->mode == ABSOLUTE) {
+        state->pointer_x = mouse_report->x;
+        state->pointer_y = mouse_report->y;
+    }
+    state->mouse_buttons = mouse_report->buttons;
 
     state->last_activity[BOARD_ROLE] = time_us_64();
 }

@@ -103,6 +103,39 @@ static void decay_expiry(void) {
     assert(edge.push == 0);
 }
 
+static uint16_t measure(enum screen_pos_e side, int32_t dx, int32_t wobble) {
+    output_t output = left_pc;
+    output.pos = side;
+    gaming_edge_state_t edge = {0};
+    gaming_edge_start_calibration(&edge, 0);
+    assert(gaming_edge_update(&edge, &output, 1000, dx, 0, true) == NONE);
+    assert(gaming_edge_update(&edge, &output, 2000, wobble, 0, true) == NONE);
+    return gaming_edge_finish_calibration(&edge, 3000);
+}
+
+static void calibration_math(void) {
+    assert(measure(LEFT, 34767, -2000) == 256);
+    assert(measure(RIGHT, -32767, 0) == 256);
+    assert(measure(LEFT, 10000, 0) == 839);
+    assert(measure(LEFT, 1, 0) == 4096);
+    assert(measure(RIGHT, INT32_MIN, 0) == 32);
+    assert(measure(LEFT, 1000, -1000) == 0);
+    assert(measure(LEFT, -1000, 0) == 0);
+}
+
+static void calibration_timeout(void) {
+    gaming_edge_state_t edge = {0};
+    gaming_edge_start_calibration(&edge, 500);
+    assert(gaming_edge_update(&edge, &left_pc, 1000, 50000, 0, true) == NONE);
+    assert(gaming_edge_calibrating(&edge, 20000499));
+    assert(!gaming_edge_calibrating(&edge, 20000500));
+    assert(gaming_edge_finish_calibration(&edge, 20000500) == 0);
+    assert(gaming_edge_update(&edge, &left_pc, 20000501, 50000, 0, true) == RIGHT);
+    gaming_edge_start_calibration(&edge, 20001000);
+    gaming_edge_switched(&edge, 0, 20001100);
+    assert(!gaming_edge_calibrating(&edge, 20001100));
+}
+
 #define RUN(test) do { test(); puts("PASS " #test); } while (0)
 
 int main(void) {
@@ -113,5 +146,7 @@ int main(void) {
     RUN(edge_assist);
     RUN(walls_and_guards);
     RUN(decay_expiry);
+    RUN(calibration_math);
+    RUN(calibration_timeout);
     return 0;
 }

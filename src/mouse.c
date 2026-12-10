@@ -312,10 +312,10 @@ mouse_report_t create_mouse_report(device_t *state, mouse_values_t *values) {
     return mouse_report;
 }
 
-static enum screen_pos_e check_gaming_edge_switch(device_t *state, int offset_x, int offset_y) {
+static enum screen_pos_e check_gaming_edge_switch(device_t *state, int offset_x, int offset_y, uint64_t now_us) {
     bool can_switch = state->config.gaming_edge_enabled && !state->switch_lock && !state->mouse_buttons;
     return gaming_edge_update(&state->gaming_edge, &state->config.output[state->active_output],
-                              time_us_64(), offset_x, offset_y, can_switch);
+                              now_us, offset_x, offset_y, can_switch);
 }
 
 void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interface_t *iface) {
@@ -333,8 +333,9 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
 
     state->mouse_buttons = values.buttons;
     enum screen_pos_e switch_direction = update_mouse_position(state, offset_x, offset_y);
-    if (state->gaming_mode)
-        switch_direction = check_gaming_edge_switch(state, offset_x, offset_y);
+    uint64_t now_us = time_us_64();
+    if (state->gaming_mode || gaming_edge_calibrating(&state->gaming_edge, now_us))
+        switch_direction = check_gaming_edge_switch(state, offset_x, offset_y, now_us);
 
     /* Create the report for the output PC based on the updated values */
     mouse_report_t report = create_mouse_report(state, &values);

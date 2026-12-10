@@ -27,6 +27,7 @@ typedef struct {
     uint8_t keys[KEYS_IN_USB_REPORT]; // Which keys need to be pressed
     uint8_t key_count;                // How many keys are pressed
     action_handler_t action_handler;  // What to execute when the key combination is detected
+    bool on_press_only;               // Ignore repeated reports while the chord stays down
     bool pass_to_os;                  // True if we are to pass the key to the OS too
     bool acknowledge;                 // True if we are to notify the user about registering keypress
 } hotkey_combo_t;

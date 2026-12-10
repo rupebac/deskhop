@@ -8,6 +8,32 @@ static void clear_push(gaming_edge_state_t *edge) {
     edge->vert = 0;
 }
 
+bool gaming_edge_calibrating(const gaming_edge_state_t *edge, uint64_t now_us) {
+    return now_us < edge->calibration_until_us;
+}
+
+void gaming_edge_start_calibration(gaming_edge_state_t *edge, uint64_t now_us) {
+    clear_push(edge);
+    edge->calibration_until_us = now_us + 20 * 1000000;
+    edge->calibration_travel = 0;
+}
+
+uint16_t gaming_edge_finish_calibration(gaming_edge_state_t *edge, uint64_t now_us) {
+    bool active = gaming_edge_calibrating(edge, now_us);
+    int64_t travel = edge->calibration_travel;
+    edge->calibration_until_us = 0;
+    edge->calibration_travel = 0;
+    if (!active || travel <= 0)
+        return 0;
+
+    int64_t scale = (MAX_SCREEN_COORD * 256 + travel / 2) / travel;
+    if (scale < 32)
+        return 32;
+    if (scale > 4096)
+        return 4096;
+    return scale;
+}
+
 void gaming_edge_reset(gaming_edge_state_t *edge) {
     /* A mode toggle during a switch cooldown must still respect its deadline. */
     *edge = (gaming_edge_state_t){
@@ -50,12 +76,17 @@ enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *
     edge->last_report_us = now_us;
     estimate_position(edge, dx, output->gaming_edge_scale_q8);
 
+    bool toward_right = output->pos == LEFT;
+    if (gaming_edge_calibrating(edge, now_us)) {
+        edge->calibration_travel += toward_right ? (int64_t)dx : -(int64_t)dx;
+        return NONE;
+    }
+
     if (!can_switch || now_us < edge->cooldown_until_us) {
         clear_push(edge);
         return NONE;
     }
 
-    bool toward_right = output->pos == LEFT;
     float toward = toward_right ? (float)dx : -(float)dx;
     float decay = decay_factor(dt_us, output->gaming_edge_window_ms);
     edge->push = fmaxf(0, edge->push * decay + toward);

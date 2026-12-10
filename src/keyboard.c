@@ -80,6 +80,14 @@ hotkey_combo_t hotkeys[] = {
      .acknowledge    = true,
      .action_handler = &wipe_config_hotkey_handler},
 
+    /* Calibrate the gaming cursor estimate on the selected output */
+    {.modifier       = KEYBOARD_MODIFIER_RIGHTSHIFT,
+     .keys           = {HID_KEY_F12, HID_KEY_G},
+     .key_count      = 2,
+     .acknowledge    = true,
+     .on_press_only  = true,
+     .action_handler = &gaming_edge_cal_hotkey_handler},
+
     /* Record switch y coordinate  */
     {.modifier       = KEYBOARD_MODIFIER_RIGHTSHIFT,
      .keys           = {HID_KEY_F12, HID_KEY_Y},
@@ -305,11 +313,12 @@ void process_keyboard_report(uint8_t *raw_report, int length, uint8_t itf, hid_i
 
     extract_kbd_data(raw_report, length, itf, iface, &new_report);
 
-    /* Update the keyboard state for this device */
-    update_kbd_state(state, &new_report, itf);
-
-    /* Check if any hotkey was pressed */
     hotkey = check_all_hotkeys(&new_report, state);
+    bool held = hotkey && hotkey->on_press_only && itf < MAX_DEVICES &&
+                check_specific_hotkey(*hotkey, &state->local_kbd_states[itf]);
+    update_kbd_state(state, &new_report, itf);
+    if (held)
+        return;
 
     /* ... and take appropriate action */
     if (hotkey != NULL) {

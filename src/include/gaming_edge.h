@@ -14,7 +14,14 @@ typedef struct {
     float vert;
     uint64_t last_report_us;
     uint64_t cooldown_until_us;
+    uint64_t calibration_until_us;
+    int64_t calibration_travel;
 } gaming_edge_state_t;
+
+bool gaming_edge_calibrating(const gaming_edge_state_t *edge, uint64_t now_us);
+void gaming_edge_start_calibration(gaming_edge_state_t *edge, uint64_t now_us);
+/* A zero result means the measurement was invalid or expired. */
+uint16_t gaming_edge_finish_calibration(gaming_edge_state_t *edge, uint64_t now_us);
 
 void gaming_edge_reset(gaming_edge_state_t *edge);
 void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t now_us);
