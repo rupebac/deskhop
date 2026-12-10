@@ -41,6 +41,7 @@ int main(void) {
 
     // Initial state, A is the default output
     set_active_output(device, OUTPUT_A);
+    send_value(OUTPUT_A, OUTPUT_SELECT_MSG);
 
     while (true) {
         for (int i = 0; i < NUM_TASKS; i++)

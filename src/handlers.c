@@ -26,6 +26,7 @@ void output_toggle_hotkey_handler(device_t *state, hid_keyboard_report_t *report
         switch_to_another_pc(state, output->pos == LEFT ? RIGHT : LEFT);
     } else {
         set_active_output(state, 1 - state->active_output);
+        send_value(state->active_output, OUTPUT_SELECT_MSG);
         gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
     }
 };
@@ -450,11 +451,10 @@ void handle_heartbeat_msg(uart_packet_t *packet, device_t *state) {
  * ==============  Output Switch Routines  ============ *
  * ==================================================== */
 
-/* Update output variable, set LED on/off and notify the other board so they are in sync. */
+/* Change local routing. The caller publishes OUTPUT_SELECT_MSG when the new output is ready. */
 void set_active_output(device_t *state, uint8_t new_output) {
     state->active_output = new_output;
     restore_leds(state);
-    send_value(new_output, OUTPUT_SELECT_MSG);
 
     /* If we were holding a key down and drag the mouse to another screen, the key gets stuck.
        Changing outputs = no more keypresses on the previous system. */

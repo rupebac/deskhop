@@ -166,6 +166,8 @@ void switch_to_another_pc(device_t *state, enum screen_pos_e direction) {
         mouse_report_t arrival = {.x = state->pointer_x, .y = state->pointer_y, .mode = ABSOLUTE};
         output_mouse_report(&arrival, state);
     }
+    /* Queue arrival before the peer can route its own relative mouse to the new host. */
+    send_value(output_to, OUTPUT_SELECT_MSG);
     gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
 }
 
