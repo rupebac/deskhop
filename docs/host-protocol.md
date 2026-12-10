@@ -5,7 +5,7 @@ usage page `0xFF00`, usage `0x10`, report ID `6`. Config mode uses VID/PID `0x2E
 same interface. Any program on the host can open it without drivers (WebHID in Chromium, hidapi,
 IOHIDManager on macOS, `/dev/hidraw*` on Linux with a udev `uaccess` rule).
 
-Host protocol version: read API field 89 (currently `2`: adds the SPEED telemetry kind).
+Host protocol version: read API field 89 (currently `3`: adds the SPEED and POSITION telemetry kinds).
 
 ## Framing
 
@@ -75,6 +75,10 @@ for each report. The estimate's scale is a curve through three speeds (1, 4 and 
 interpolated in log speed), fields 26/30/31 (output A) and 56/60/61 (output B): medium, slow, fast;
 slow/fast `0` mean "same as medium". Fitting the curve so every sweep sums to 32767 models the
 host's pointer acceleration.
+
+**5, POSITION** (with each EDGE): `data[1]` active output, `data16[1]` x, `data16[2]` y, 0..32767.
+DeskHop's estimate in gaming mode (y follows the calibrated scale times the screen's width/height),
+the exact pointer in absolute mode.
 
 **3, EVENT**: `data[1]` event, `data[2]` detail, `data[3]` active output, `data16[2]` estimate,
 `data16[3]` value.

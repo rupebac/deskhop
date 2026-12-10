@@ -137,6 +137,12 @@ static void send_edge(device_t *state, uint64_t now_us) {
 
     state->telemetry.last_edge_us = now_us;
     telemetry_send(state, &packet, now_us);
+
+    /* Both coordinates, for lining up screen heights from the config page */
+    uart_packet_t position = {.data = {TELEMETRY_POSITION, state->active_output}};
+    position.data16[1] = state->gaming_mode ? edge->est_x : state->pointer_x;
+    position.data16[2] = state->gaming_mode ? edge->est_y : state->pointer_y;
+    telemetry_send(state, &position, now_us);
 }
 
 static int16_t clamp_i16(float value) {
