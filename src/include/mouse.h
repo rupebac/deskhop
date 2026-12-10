@@ -25,4 +25,5 @@ void      parse_report_descriptor(hid_interface_t *, uint8_t const *, int);
  *==============================================================================*/
 void process_mouse_report(uint8_t *, int, uint8_t, hid_interface_t *);
 void queue_mouse_report(mouse_report_t *, device_t *);
+void switch_to_another_pc(device_t *, enum screen_pos_e direction);
 void output_mouse_report(mouse_report_t *, device_t *);

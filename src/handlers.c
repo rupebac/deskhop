@@ -21,8 +21,13 @@ void output_toggle_hotkey_handler(device_t *state, hid_keyboard_report_t *report
     if (state->switch_lock)
         return;
 
-    state->active_output ^= 1;
-    set_active_output(state, state->active_output);
+    output_t *output = &state->config.output[state->active_output];
+    if (state->gaming_mode) {
+        switch_to_another_pc(state, output->pos == LEFT ? RIGHT : LEFT);
+    } else {
+        set_active_output(state, 1 - state->active_output);
+        gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
+    }
 };
 
 void _get_border_position(device_t *state, border_size_t *border) {
@@ -69,6 +74,7 @@ void switchlock_hotkey_handler(device_t *state, hid_keyboard_report_t *report) {
 
 /* This key combo toggles gaming mode */
 void toggle_gaming_mode_handler(device_t *state, hid_keyboard_report_t *report) {
+    gaming_edge_reset(&state->gaming_edge);
     state->gaming_mode ^= 1;
     send_value(state->gaming_mode, GAMING_MODE_MSG);
 };
@@ -189,7 +195,12 @@ void handle_mouse_abs_uart_msg(uart_packet_t *packet, device_t *state) {
 
 /* Function handles request to switch output  */
 void handle_output_select_msg(uart_packet_t *packet, device_t *state) {
-    state->active_output = packet->data[0];
+    if (state->active_output != packet->data[0]) {
+        const output_t *old = &state->config.output[state->active_output];
+        int32_t entry_x = old->pos == LEFT ? MIN_SCREEN_COORD : MAX_SCREEN_COORD;
+        gaming_edge_switched(&state->gaming_edge, entry_x, time_us_64());
+        state->active_output = packet->data[0];
+    }
     if (state->tud_connected)
         release_all_keys(state);
 
@@ -272,6 +283,8 @@ void handle_proxy_msg(uart_packet_t *packet, device_t *state) {
 
 /* Process relative mouse command */
 void handle_toggle_gaming_msg(uart_packet_t *packet, device_t *state) {
+    if (state->gaming_mode != (bool)packet->data[0])
+        gaming_edge_reset(&state->gaming_edge);
     state->gaming_mode = packet->data[0];
 }
 

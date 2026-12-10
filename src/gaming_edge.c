@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "gaming_edge.h"
+#include <math.h>
+
+static void clear_push(gaming_edge_state_t *edge) {
+    edge->push = 0;
+    edge->pressure = 0;
+    edge->vert = 0;
+}
+
+void gaming_edge_reset(gaming_edge_state_t *edge) {
+    /* A mode toggle during a switch cooldown must still respect its deadline. */
+    *edge = (gaming_edge_state_t){
+        .est_x = MAX_SCREEN_COORD / 2,
+        .cooldown_until_us = edge->cooldown_until_us,
+    };
+}
+
+void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t now_us) {
+    *edge = (gaming_edge_state_t){
+        .est_x = entry_x,
+        .last_report_us = now_us,
+        .cooldown_until_us = now_us + GAMING_EDGE_COOLDOWN_MS * 1000,
+    };
+}
+
+static void estimate_position(gaming_edge_state_t *edge, int32_t dx, uint16_t scale_q8) {
+    /* Carry sub-coordinate motion between reports, including at low calibrated scales. */
+    int64_t x_q8 = edge->est_x * 256 + edge->fraction_q8 + (int64_t)dx * scale_q8;
+    if (x_q8 < MIN_SCREEN_COORD * 256)
+        x_q8 = MIN_SCREEN_COORD * 256;
+    if (x_q8 > MAX_SCREEN_COORD * 256)
+        x_q8 = MAX_SCREEN_COORD * 256;
+    edge->est_x = x_q8 / 256;
+    edge->fraction_q8 = x_q8 % 256;
+}
+
+static float decay_factor(uint64_t dt_us, uint32_t tau_ms) {
+    uint64_t tau_us = (uint64_t)tau_ms * 1000;
+    if (dt_us == 0)
+        return 1.0f;
+    if (dt_us > 5 * tau_us)
+        return 0.0f;
+    return expf(-(float)dt_us / (float)tau_us);
+}
+
+enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *output,
+                                     uint64_t now_us, int32_t dx, int32_t dy, bool can_switch) {
+    uint64_t dt_us = now_us - edge->last_report_us;
+    edge->last_report_us = now_us;
+    estimate_position(edge, dx, output->gaming_edge_scale_q8);
+
+    if (!can_switch || now_us < edge->cooldown_until_us) {
+        clear_push(edge);
+        return NONE;
+    }
+
+    bool toward_right = output->pos == LEFT;
+    float toward = toward_right ? (float)dx : -(float)dx;
+    float decay = decay_factor(dt_us, output->gaming_edge_window_ms);
+    edge->push = fmaxf(0, edge->push * decay + toward);
+    edge->vert = edge->vert * decay + fabsf((float)dy);
+
+    int32_t distance = toward_right ? MAX_SCREEN_COORD - edge->est_x : edge->est_x - MIN_SCREEN_COORD;
+    bool in_zone = output->gaming_edge_assist && distance <= output->gaming_edge_zone;
+    edge->pressure = in_zone ? fmaxf(0, edge->pressure * decay + toward) : 0;
+
+    bool horizontal_push = edge->push >= output->gaming_edge_threshold ||
+                           (in_zone && edge->pressure >= output->gaming_edge_push);
+    bool vertical_ok = edge->vert <= output->gaming_edge_max_vertical + edge->push / 2;
+    if (edge->push > 0 && horizontal_push && vertical_ok) {
+        clear_push(edge);
+        return toward_right ? RIGHT : LEFT;
+    }
+    return NONE;
+}

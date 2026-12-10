@@ -13,7 +13,7 @@
 #include <stdint.h>
 #include "flash.h"
 #include "packet.h"
-#include "screen.h"
+#include "gaming_edge.h"
 
 typedef void (*action_handler_t)();
 
@@ -148,10 +148,7 @@ typedef struct {
     bool config_mode_active; // True when config mode is active
     bool digitizer_active;   // True when digitizer Win/Mac workaround is active
 
-    /* Gaming mode edge switching state */
-    uint32_t gaming_edge_accum;        // Accumulated horizontal movement toward edge in gaming mode
-    int32_t gaming_edge_vertical_accum; // Accumulated net vertical movement during edge detection (can be negative)
-    uint64_t gaming_edge_last_reset;  // Timestamp of last accumulator reset
+    gaming_edge_state_t gaming_edge;
 
     /* Onboard LED blinky (provide feedback when e.g. mouse connected) */
     int32_t blinks_left;     // How many blink transitions are left
@@ -173,13 +170,6 @@ enum os_type_e {
     WINDOWS = 3,
     ANDROID = 4,
     OTHER   = 255,
-};
-
-enum screen_pos_e {
-    NONE   = 0,
-    LEFT   = 1,
-    RIGHT  = 2,
-    MIDDLE = 3,
 };
 
 enum screensaver_mode_e {

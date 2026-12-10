@@ -95,29 +95,13 @@ float calculate_mouse_acceleration_factor(int32_t offset_x, int32_t offset_y) {
     return lower->factor + interpolation_pos * (upper->factor - lower->factor);
 }
 
-/* Returns LEFT if need to jump left, RIGHT if right, NONE otherwise */
-enum screen_pos_e update_mouse_position(device_t *state, mouse_values_t *values) {
-    output_t *current    = &state->config.output[state->active_output];
-    uint8_t reduce_speed = 0;
-
-    /* Check if we are configured to move slowly */
-    if (state->mouse_zoom)
-        reduce_speed = MOUSE_ZOOM_SCALING_FACTOR;
-
-    /* Calculate movement */
-    float acceleration_factor = calculate_mouse_acceleration_factor(values->move_x, values->move_y);
-    int offset_x = round(values->move_x * acceleration_factor * (current->speed_x >> reduce_speed));
-    int offset_y = round(values->move_y * acceleration_factor * (current->speed_y >> reduce_speed));
-
+static enum screen_pos_e update_mouse_position(device_t *state, int offset_x, int offset_y) {
     /* Determine if our upcoming movement would stay within the screen */
     enum screen_pos_e switch_direction = is_screen_switch_needed(state->pointer_x, offset_x);
 
     /* Update movement */
     state->pointer_x = move_and_keep_on_screen(state->pointer_x, offset_x);
     state->pointer_y = move_and_keep_on_screen(state->pointer_y, offset_y);
-
-    /* Update buttons state */
-    state->mouse_buttons = values->buttons;
 
     return switch_direction;
 }
@@ -163,8 +147,9 @@ int16_t scale_y_coordinate(int screen_from, int screen_to, device_t *state) {
     return ((state->pointer_y - from->border.top) * MAX_SCREEN_COORD) / size_from;
 }
 
-void switch_to_another_pc(
-    device_t *state, output_t *output, int output_to, int direction) {
+void switch_to_another_pc(device_t *state, enum screen_pos_e direction) {
+    output_t *output = &state->config.output[state->active_output];
+    uint8_t output_to = 1 - state->active_output;
     uint8_t *mouse_park_pos = &state->config.output[state->active_output].mouse_park_pos;
 
     int16_t mouse_y = (*mouse_park_pos == 0) ? MIN_SCREEN_COORD : /* Top */
@@ -177,6 +162,11 @@ void switch_to_another_pc(
     set_active_output(state, output_to);
     state->pointer_x = (direction == LEFT) ? MAX_SCREEN_COORD : MIN_SCREEN_COORD;
     state->pointer_y = scale_y_coordinate(output->number, 1 - output->number, state);
+    if (state->gaming_mode && state->config.gaming_entry_sync) {
+        mouse_report_t arrival = {.x = state->pointer_x, .y = state->pointer_y, .mode = ABSOLUTE};
+        output_mouse_report(&arrival, state);
+    }
+    gaming_edge_switched(&state->gaming_edge, state->pointer_x, time_us_64());
 }
 
 void switch_virtual_desktop_macos(device_t *state, int direction) {
@@ -256,7 +246,7 @@ void do_screen_switch(device_t *state, int direction) {
             if (state->mouse_buttons)
                 return;
 
-            switch_to_another_pc(state, output, 1 - state->active_output, direction);
+            switch_to_another_pc(state, direction);
         }
         /* If here, this output has multiple desktops and we are not on the main one */
         else
@@ -322,64 +312,10 @@ mouse_report_t create_mouse_report(device_t *state, mouse_values_t *values) {
     return mouse_report;
 }
 
-enum screen_pos_e check_gaming_edge_switch(device_t *state, int offset_x, int offset_y) {
-    output_t *output = &state->config.output[state->active_output];
-    
-    // Feature disabled - return early
-    if (!state->config.gaming_edge_enabled || !state->gaming_mode)
-        return NONE;
-
-    uint64_t now = time_us_64();
-    uint64_t window_us = (uint64_t)output->gaming_edge_window_ms * 1000;
-
-    // Determine which direction would switch screens
-    enum screen_pos_e switch_direction = (output->pos == LEFT) ? RIGHT : LEFT;
-
-    // Check if movement is toward the other PC
-    bool moving_toward_switch = (switch_direction == LEFT && offset_x < 0) ||
-                                (switch_direction == RIGHT && offset_x > 0);
-
-    // Reset accumulators if:
-    // - Time window expired
-    // - Moving in opposite direction
-    // - Vertical movement exceeds maximum allowed
-    bool reset_needed = false;
-    
-    if ((now - state->gaming_edge_last_reset) > window_us || !moving_toward_switch) {
-        reset_needed = true;
-    }
-    
-    // Update vertical accumulation
-    state->gaming_edge_vertical_accum += offset_y;
-
-    uint32_t abs_vertical = (state->gaming_edge_vertical_accum < 0)
-        ? -(uint32_t)state->gaming_edge_vertical_accum
-        : (uint32_t)state->gaming_edge_vertical_accum;
-    if (abs_vertical > output->gaming_edge_max_vertical) {
-        reset_needed = true;
-    }
-    if (reset_needed) {
-        state->gaming_edge_accum = 0;
-        state->gaming_edge_vertical_accum = 0;
-        state->gaming_edge_last_reset = now;
-
-        // If not moving toward switch, return early
-        if (!moving_toward_switch)
-            return NONE;
-    }
-
-    // Accumulate horizontal movement (use absolute value)
-    state->gaming_edge_accum += (uint32_t)abs(offset_x);
-
-    // Check if threshold exceeded
-    if (state->gaming_edge_accum >= output->gaming_edge_threshold) {
-        state->gaming_edge_accum = 0;
-        state->gaming_edge_vertical_accum = 0;
-        state->gaming_edge_last_reset = now;
-        return switch_direction;
-    }
-
-    return NONE;
+static enum screen_pos_e check_gaming_edge_switch(device_t *state, int offset_x, int offset_y) {
+    bool can_switch = state->config.gaming_edge_enabled && !state->switch_lock && !state->mouse_buttons;
+    return gaming_edge_update(&state->gaming_edge, &state->config.output[state->active_output],
+                              time_us_64(), offset_x, offset_y, can_switch);
 }
 
 void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interface_t *iface) {
@@ -389,20 +325,16 @@ void process_mouse_report(uint8_t *raw_report, int len, uint8_t itf, hid_interfa
     /* Interpret the mouse HID report, extract and save values we need. */
     extract_report_values(raw_report, len, state, &values, iface);
 
-    /* Calculate and update mouse pointer movement. */
-    enum screen_pos_e switch_direction = update_mouse_position(state, &values);
+    output_t *current = &state->config.output[state->active_output];
+    uint8_t reduce_speed = state->mouse_zoom ? MOUSE_ZOOM_SCALING_FACTOR : 0;
+    float acceleration = calculate_mouse_acceleration_factor(values.move_x, values.move_y);
+    int offset_x = round(values.move_x * acceleration * (current->speed_x >> reduce_speed));
+    int offset_y = round(values.move_y * acceleration * (current->speed_y >> reduce_speed));
 
-    /* Check for gaming mode edge switching */
-    if (state->gaming_mode) {
-        // Use the acceleration-adjusted offset from update_mouse_position
-        output_t *current = &state->config.output[state->active_output];
-        uint8_t reduce_speed = state->mouse_zoom ? MOUSE_ZOOM_SCALING_FACTOR : 0;
-        float acceleration_factor = calculate_mouse_acceleration_factor(values.move_x, values.move_y);
-        int offset_x = round(values.move_x * acceleration_factor * (current->speed_x >> reduce_speed));
-        int offset_y = round(values.move_y * acceleration_factor * (current->speed_y >> reduce_speed));
-
+    state->mouse_buttons = values.buttons;
+    enum screen_pos_e switch_direction = update_mouse_position(state, offset_x, offset_y);
+    if (state->gaming_mode)
         switch_direction = check_gaming_edge_switch(state, offset_x, offset_y);
-    }
 
     /* Create the report for the output PC based on the updated values */
     mouse_report_t report = create_mouse_report(state, &values);

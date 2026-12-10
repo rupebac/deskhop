@@ -24,6 +24,13 @@
  *  Data Structures
  *==============================================================================*/
 
+enum screen_pos_e {
+    NONE   = 0,
+    LEFT   = 1,
+    RIGHT  = 2,
+    MIDDLE = 3,
+};
+
 typedef struct {
     int top;    // When jumping from a smaller to a bigger screen, go to THIS top height
     int bottom; // When jumping from a smaller to a bigger screen, go to THIS bottom
