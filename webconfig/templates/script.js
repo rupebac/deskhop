@@ -488,21 +488,47 @@ function trRender() {
 
 /* ---------- Full screen: real cursor, sweeps, companion hints ---------- */
 
-async function trFullscreen() {
+/* On Linux the calibration needs the display layout. Chrome asks for that permission once, and a
+   prompt shown in full screen would close the calibration, so ask before going full screen. */
+async function trDisplayPermission() {
+  if (!/Linux/i.test(navigator.userAgent) || !('getScreenDetails' in window))
+    return true;
+  try {
+    const status = await navigator.permissions.query({name: 'window-management'});
+    if (status.state === 'granted')
+      return true;
+  } catch (error) { /* older Chrome: just ask */ }
+
+  try {
+    await window.getScreenDetails();
+  } catch (error) {
+    console.warn('Display layout permission denied, calibrating against this screen only', error);
+  }
+  return false;  /* a prompt used up the click, Chrome may refuse full screen now */
+}
+
+async function trFullscreen(mode = 'calibrate') {
+  const grantedBefore = await trDisplayPermission();
+
   if (!TR.live) {
     document.getElementById('tr-live').checked = true;
     await trToggleLive();
   }
+  TR.mode = mode;
   const overlay = document.getElementById('tr-overlay');
   overlay.style.display = 'flex';
-  await overlay.requestFullscreen().catch(() => { overlay.style.display = ''; });
+  await overlay.requestFullscreen().catch(() => {
+    overlay.style.display = '';
+    if (!grantedBefore)
+      alert('Display access is set up. Click the button again to start.');
+  });
 }
 
 /* Entering or leaving the calibration screen changes whether switching is paused */
 async function trCalibrationModeChanged() {
   const paused = trCalibrating();
-  if (paused && !TR.wiz)
-    trWizStart();
+  if (paused && !TR.wiz && !TR.align)
+    TR.mode === 'align' ? trAlignStart() : trWizStart();
   if (!paused)
     trWizStop();
   document.getElementById('tr-overlay-paused').textContent = paused
@@ -838,6 +864,7 @@ function el(id) { return document.getElementById(id); }
 
 function trWizStart() {
   TR.align = null;
+  TR.mode = 'calibrate';
   el('tr-wiz-align').style.display = 'none';
   trResetCalibration();
   TR.wiz = {step: 1, sweepBase: 0, driftBase: 0, switched: false};
@@ -952,6 +979,9 @@ function trWizRender() {
     trWizAnimate(facing === 'R' ? 90 : 10, edgeX(facing), 0.5, facing, true);
     if (TR.edge && !(TR.edge.flags & 0x02))
       warning = 'Edge switching is off in Common Config, so no push will switch. Skip, or turn it on.';
+  } else if (w.saved) {
+    text = w.saved;
+    el('tr-ghost').style.display = 'none';
   } else {
     text = w.switched ? 'A push at the edge was detected as a switch.' : 'Calibration measured.';
     trWizAnimate(0, 0, 1, null);
@@ -967,8 +997,9 @@ function trWizRender() {
   el('tr-wiz-progress').innerHTML = progress;
   el('tr-wiz-warning').textContent = warning;
   el('tr-overlay-cal').style.display = w.step === 5 ? 'inline-block' : 'none';
-  el('tr-wiz-apply').style.display = w.step === 5 ? 'inline-block' : 'none';
-  el('tr-wiz-again').style.display = w.step === 5 ? 'inline-block' : 'none';
+  el('tr-wiz-apply').style.display = w.step === 5 && !w.saved ? 'inline-block' : 'none';
+  el('tr-wiz-again').style.display = w.step === 5 && !w.saved ? 'inline-block' : 'none';
+  el('tr-wiz-align').style.display = w.step === 5 && w.saved ? 'inline-block' : 'none';
   el('tr-wiz-skip').style.display = w.step === 4 ? 'inline-block' : 'none';
   if (w.step === 5)
     trShowCalibration();
@@ -983,12 +1014,10 @@ async function trWizApply() {
   const scale = s.curve ? `Position Scale ${s.curve.slow} / ${s.curve.mid} / ${s.curve.fast} (slow / medium / fast)`
                         : s.scale && `Position Scale ${s.scale}`;
   const saved = [scale, s.push && `Push Required ${s.push}`].filter(Boolean).join(', ');
-  el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards.<br /><br />` +
-    'Optional next step on the PC with the <b>taller</b> screen(s): line up the heights, so the cursor ' +
+  TR.wiz.saved = `Saved ${saved} on both boards.<br /><br />` +
+    'Optional next step on the PC with the <b>taller</b> screen(s): <b>Line up heights</b>, so the cursor ' +
     'arrives on the other PC at the height it left. Otherwise click Close.';
-  el('tr-wiz-apply').style.display = 'none';
-  el('tr-wiz-again').style.display = 'none';
-  el('tr-wiz-align').style.display = 'inline-block';
+  trWizRender();
 }
 
 /* ---------- Line up heights with the other PC (border calibration) ----------

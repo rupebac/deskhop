@@ -141,7 +141,8 @@
             <label><input type="checkbox" id="tr-live" onchange="trToggleLive()"> Live view</label>
             <label><input type="checkbox" id="tr-dry" onchange="trSubscribe()"> Dry run</label>
             <label><input type="checkbox" id="tr-companion" onchange="trCalibrationModeChanged()"> Act as companion (full screen only)</label>
-            <button class="button button-outline" onclick="trFullscreen()">Full screen calibration</button>
+            <button class="button button-outline" onclick="trFullscreen('calibrate')">Full screen calibration</button>
+            <button class="button button-outline" onclick="trFullscreen('align')">Line up heights</button>
           </div>
 
           <div id="tr-status" class="tr-status">Not connected</div>
