@@ -71,6 +71,7 @@ bool telemetry_dry_run(device_t *, uint64_t);
 void telemetry_mouse(device_t *, int32_t, int32_t, uint64_t);
 void telemetry_event(device_t *, uint8_t, uint8_t, uint16_t);
 void telemetry_init(void);
+void telemetry_task(device_t *);
 void host_hint_get(device_t *, uint64_t, gaming_edge_host_t *);
 bool host_hint_y(device_t *, uint64_t, uint8_t, int16_t *);
 void host_hint_apply_anchor(device_t *, uint64_t);

@@ -250,9 +250,10 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
        run must not cancel another one's pause. Dry run only extends, and ends on its lease or an
        explicit release. */
     bool dry_on = flags & TELEMETRY_SUB_DRY_RUN, dry_off = flags & TELEMETRY_SUB_RELEASE;
-    bool was_streaming = telemetry_streaming(state, now_us);
+    bool confirm_edge = state->local_mouse && (flags & (TELEMETRY_SUB_DRY_RUN | TELEMETRY_SUB_RELEASE));
 
     critical_section_enter_blocking(&telemetry_lock);
+    bool was_streaming = now_us < t->local_until_us || now_us < t->remote_until_us;
     /* A new stream must not start with motion left over from an old one */
     if (!was_streaming) {
         t->motion_dx = 0;
@@ -269,6 +270,10 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
         *dry_until = until;
     else if (dry_off)
         *dry_until = now_us;
+
+    /* Confirm the new state (e.g. the pause) right away from core 1, which owns gaming_edge. */
+    if (confirm_edge)
+        t->edge_pending = true;
     critical_section_exit(&telemetry_lock);
 
     /* The mouse may be on the other board, ask it to stream to us */
@@ -276,11 +281,19 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
         packet->data[1] = PACKET_SOURCE_UART;
         queue_packet(packet->data, TELEMETRY_SUB_MSG, PACKET_DATA_LENGTH);
     }
+}
 
-    /* Confirm the new state (e.g. the pause) right away instead of on the next mouse movement.
-       Only the mouse's board knows the estimate and enforces the pause. */
-    if (state->local_mouse && (flags & (TELEMETRY_SUB_DRY_RUN | TELEMETRY_SUB_RELEASE)))
-        send_edge(state, now_us);
+/* Core 1 task: emit an immediate edge/position confirmation requested by a subscription update */
+void telemetry_task(device_t *state) {
+    telemetry_t *t = &state->telemetry;
+
+    critical_section_enter_blocking(&telemetry_lock);
+    bool pending = t->edge_pending;
+    t->edge_pending = false;
+    critical_section_exit(&telemetry_lock);
+
+    if (pending)
+        send_edge(state, time_us_64());
 }
 
 /* Telemetry produced by the other board, pass it on to our host if it asked for it */

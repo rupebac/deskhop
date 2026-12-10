@@ -67,6 +67,7 @@ typedef struct {
     int32_t motion_dy;
     float motion_speed[3]; // motion_dx split by gaming_edge_speed_weights()
     uint8_t motion_seq;
+    bool edge_pending;     // Core 0 asks core 1 to emit an immediate EDGE/POSITION confirmation
 } telemetry_t;
 
 typedef struct {
