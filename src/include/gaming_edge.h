@@ -11,6 +11,13 @@
    The fixed factor keeps the units close to the previous scaled ones (default speed is 16). */
 #define GAMING_EDGE_UNITS_PER_COUNT 16
 
+/* Hosts accelerate the pointer: fast moves cover more screen per count. The estimate scale is a
+   curve through three speeds (counts per ms, log spaced), interpolated in log(speed). */
+#define GAMING_EDGE_SPEED_KNOTS 3
+#define GAMING_EDGE_SPEED_SLOW  1.0f  /* counts per ms */
+#define GAMING_EDGE_SPEED_MID   4.0f
+#define GAMING_EDGE_SPEED_FAST  16.0f
+
 /* What a host-side helper (companion app, or the config page in full screen) reports about the
    real cursor. Only meaningful while fresh and for the active output. */
 typedef struct {
@@ -37,6 +44,7 @@ typedef struct {
     uint64_t cooldown_until_us;
     uint64_t calibration_until_us;
     int64_t calibration_travel;
+    float speed_weights[GAMING_EDGE_SPEED_KNOTS]; // How the last report split over slow/mid/fast
     bool in_zone;     // Last update was inside the facing-edge zone (estimate or host)
     uint8_t last_fire; // gaming_edge_fire_e of the last decision that returned a direction
 } gaming_edge_state_t;
@@ -48,6 +56,9 @@ uint16_t gaming_edge_finish_calibration(gaming_edge_state_t *edge, uint64_t now_
 
 void gaming_edge_reset(gaming_edge_state_t *edge);
 void gaming_edge_switched(gaming_edge_state_t *edge, int32_t entry_x, uint64_t now_us);
+/* Split a report's speed (counts per ms) over the slow/mid/fast scale points, weights sum to 1 */
+void gaming_edge_speed_weights(float speed, float weights[GAMING_EDGE_SPEED_KNOTS]);
+
 /* Re-anchor the estimate to a position the host reported */
 void gaming_edge_anchor(gaming_edge_state_t *edge, int32_t x);
 

@@ -59,9 +59,35 @@ void gaming_edge_anchor(gaming_edge_state_t *edge, int32_t x) {
     edge->fraction_q8 = 0;
 }
 
-static void estimate_position(gaming_edge_state_t *edge, int32_t dx, uint16_t scale_q8) {
+void gaming_edge_speed_weights(float speed, float weights[GAMING_EDGE_SPEED_KNOTS]) {
+    /* log2 of the knots is 0, 2 and 4 */
+    float l = log2f(fmaxf(speed, 0.001f) / GAMING_EDGE_SPEED_SLOW);
+    weights[0] = weights[1] = weights[2] = 0;
+
+    if (l <= 0) {
+        weights[0] = 1;
+    } else if (l >= 4) {
+        weights[2] = 1;
+    } else if (l < 2) {
+        weights[1] = l / 2;
+        weights[0] = 1 - weights[1];
+    } else {
+        weights[2] = (l - 2) / 2;
+        weights[1] = 1 - weights[2];
+    }
+}
+
+/* Estimate scale for this report: the configured curve at the report's speed */
+static float scale_at_speed(const output_t *output, const float weights[GAMING_EDGE_SPEED_KNOTS]) {
+    float mid  = output->gaming_edge_scale_q8;
+    float slow = output->gaming_edge_scale_slow_q8 ? output->gaming_edge_scale_slow_q8 : mid;
+    float fast = output->gaming_edge_scale_fast_q8 ? output->gaming_edge_scale_fast_q8 : mid;
+    return weights[0] * slow + weights[1] * mid + weights[2] * fast;
+}
+
+static void estimate_position(gaming_edge_state_t *edge, int32_t dx, float scale_q8) {
     /* Carry sub-coordinate motion between reports, including at low calibrated scales. */
-    int64_t x_q8 = edge->est_x * 256 + edge->fraction_q8 + (int64_t)dx * scale_q8;
+    int64_t x_q8 = edge->est_x * 256 + edge->fraction_q8 + (int64_t)lroundf((float)dx * scale_q8);
     if (x_q8 < MIN_SCREEN_COORD * 256)
         x_q8 = MIN_SCREEN_COORD * 256;
     if (x_q8 > MAX_SCREEN_COORD * 256)
@@ -84,7 +110,12 @@ enum screen_pos_e gaming_edge_update(gaming_edge_state_t *edge, const output_t *
                                      const gaming_edge_host_t *host) {
     uint64_t dt_us = now_us - edge->last_report_us;
     edge->last_report_us = now_us;
-    estimate_position(edge, dx, output->gaming_edge_scale_q8);
+
+    /* Speed in counts per ms, like the host sees it (dx/dy are counts x GAMING_EDGE_UNITS_PER_COUNT) */
+    float dt_ms  = fmaxf((float)dt_us / 1000.0f, 0.25f);
+    float counts = hypotf((float)dx, (float)dy) / GAMING_EDGE_UNITS_PER_COUNT;
+    gaming_edge_speed_weights(counts / dt_ms, edge->speed_weights);
+    estimate_position(edge, dx, scale_at_speed(output, edge->speed_weights));
 
     bool toward_right = output->pos == LEFT;
     if (gaming_edge_calibrating(edge, now_us)) {

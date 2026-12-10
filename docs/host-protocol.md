@@ -5,7 +5,7 @@ usage page `0xFF00`, usage `0x10`, report ID `6`. Config mode uses VID/PID `0x2E
 same interface. Any program on the host can open it without drivers (WebHID in Chromium, hidapi,
 IOHIDManager on macOS, `/dev/hidraw*` on Linux with a udev `uaccess` rule).
 
-Host protocol version: read API field 89 (currently `1`).
+Host protocol version: read API field 89 (currently `2`: adds the SPEED telemetry kind).
 
 ## Framing
 
@@ -68,6 +68,13 @@ width, from which Position Scale = 32767 * 256 / units.
 `data16[3]` pressure (push inside the edge zone). Flags: `0x01` gaming mode, `0x02` edge switching
 enabled, `0x04` calibrating, `0x08` in edge zone, `0x10` switch cooldown, `0x20` mouse button held,
 `0x40` fresh host hint, `0x80` dry run.
+
+**4, SPEED** (gaming mode, right before each MOTION): `data[1]` sequence, `data16[1..3]` the same dx
+split over the slow / medium / fast scale points (int16 each), with the weights the estimate used
+for each report. The estimate's scale is a curve through three speeds (1, 4 and 16 counts per ms,
+interpolated in log speed), fields 26/30/31 (output A) and 56/60/61 (output B): medium, slow, fast;
+slow/fast `0` mean "same as medium". Fitting the curve so every sweep sums to 32767 models the
+host's pointer acceleration.
 
 **3, EVENT**: `data[1]` event, `data[2]` detail, `data[3]` active output, `data16[2]` estimate,
 `data16[3]` value.

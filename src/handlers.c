@@ -97,6 +97,9 @@ void handle_gaming_edge_cal_msg(uart_packet_t *packet, device_t *state) {
 
     output_t *output = &state->config.output[id];
     output->gaming_edge_scale_q8 = scale;
+    /* One sweep can't measure acceleration: flat curve until the config page fits one */
+    output->gaming_edge_scale_slow_q8 = 0;
+    output->gaming_edge_scale_fast_q8 = 0;
     if (id == state->active_output) {
         state->gaming_edge.est_x = output->pos == LEFT ? MAX_SCREEN_COORD : MIN_SCREEN_COORD;
         state->gaming_edge.fraction_q8 = 0;

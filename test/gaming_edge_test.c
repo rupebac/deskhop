@@ -181,6 +181,41 @@ static void fire_reasons(void) {
     assert(edge.last_fire == GAMING_FIRE_ASSIST);
 }
 
+static int near(float a, float b) { return a > b - 0.001f && a < b + 0.001f; }
+
+static void speed_curve(void) {
+    float w[GAMING_EDGE_SPEED_KNOTS];
+    gaming_edge_speed_weights(1.0f, w);  assert(near(w[0], 1) && near(w[1], 0) && near(w[2], 0));
+    gaming_edge_speed_weights(0.1f, w);  assert(near(w[0], 1));
+    gaming_edge_speed_weights(4.0f, w);  assert(near(w[1], 1));
+    gaming_edge_speed_weights(16.0f, w); assert(near(w[2], 1));
+    gaming_edge_speed_weights(99.0f, w); assert(near(w[2], 1));
+    gaming_edge_speed_weights(2.0f, w);  assert(near(w[0], .5f) && near(w[1], .5f));
+    gaming_edge_speed_weights(8.0f, w);  assert(near(w[1], .5f) && near(w[2], .5f));
+
+    /* Slow reports use the slow scale, fast ones the fast scale */
+    output_t output = left_pc;
+    output.gaming_edge_scale_slow_q8 = 128;
+    output.gaming_edge_scale_q8 = 256;
+    output.gaming_edge_scale_fast_q8 = 512;
+    output.gaming_edge_assist = 0;
+
+    gaming_edge_state_t edge = {0};
+    gaming_edge_reset(&edge);
+    int32_t start = edge.est_x;
+    gaming_edge_update(&edge, &output, 1000, 16, 0, false, NULL);           /* 1 count in 1 ms */
+    assert(edge.est_x - start == 8);
+    start = edge.est_x;
+    gaming_edge_update(&edge, &output, 2000, 16 * 16, 0, false, NULL);      /* 16 counts in 1 ms */
+    assert(edge.est_x - start == 512);
+
+    /* Unset slow/fast keep the old flat behaviour */
+    output.gaming_edge_scale_slow_q8 = output.gaming_edge_scale_fast_q8 = 0;
+    start = edge.est_x;
+    gaming_edge_update(&edge, &output, 3000, 16 * 16, 0, false, NULL);
+    assert(edge.est_x - start == 256);
+}
+
 #define RUN(test) do { test(); puts("PASS " #test); } while (0)
 
 int main(void) {
@@ -195,5 +230,6 @@ int main(void) {
     RUN(calibration_timeout);
     RUN(host_hints);
     RUN(fire_reasons);
+    RUN(speed_curve);
     return 0;
 }

@@ -7,6 +7,7 @@
  */
 
 #include "main.h"
+#include <math.h>
 
 #define TELEMETRY_MOTION_PERIOD_US 5000
 #define TELEMETRY_EDGE_PERIOD_US   20000
@@ -136,18 +137,33 @@ static void send_edge(device_t *state, uint64_t now_us) {
     telemetry_send(state, &packet, now_us);
 }
 
+static int16_t clamp_i16(float value) {
+    return value > INT16_MAX ? INT16_MAX : value < INT16_MIN ? INT16_MIN : (int16_t)lroundf(value);
+}
+
 static void send_motion(device_t *state, uint64_t now_us) {
     telemetry_t *t = &state->telemetry;
 
     critical_section_enter_blocking(&telemetry_lock);
     int32_t dx = t->motion_dx, dy = t->motion_dy;
+    float speed[3] = {t->motion_speed[0], t->motion_speed[1], t->motion_speed[2]};
     t->motion_dx = 0;
     t->motion_dy = 0;
+    t->motion_speed[0] = t->motion_speed[1] = t->motion_speed[2] = 0;
     critical_section_exit(&telemetry_lock);
 
     t->last_motion_us = now_us;
     if (!dx && !dy)
         return;
+
+    /* The same movement split by speed, exactly as the estimate weighted it, so the config page
+       can fit the slow/mid/fast scale curve */
+    if (state->gaming_mode) {
+        uart_packet_t split = {.data = {TELEMETRY_SPEED, t->motion_seq}};
+        for (int k = 0; k < 3; k++)
+            split.data16[1 + k] = (uint16_t)clamp_i16(speed[k]);
+        telemetry_send(state, &split, now_us);
+    }
 
     uart_packet_t packet = {.data = {TELEMETRY_MOTION, t->motion_seq++}};
     packet.data16[1] = (uint16_t)(int16_t)(dy > INT16_MAX ? INT16_MAX : dy < INT16_MIN ? INT16_MIN : dy);
@@ -162,12 +178,16 @@ void telemetry_mouse(device_t *state, int32_t dx, int32_t dy, uint64_t now_us) {
     if (!telemetry_streaming(state, now_us))
         return;
 
+    const float *w = state->gaming_edge.speed_weights;
     critical_section_enter_blocking(&telemetry_lock);
     t->motion_dx += dx;
     t->motion_dy += dy;
+    for (int k = 0; k < 3; k++)
+        t->motion_speed[k] += dx * w[k];
+    bool near_limit = abs(t->motion_dx) > 30000;  /* The speed split travels as int16 */
     critical_section_exit(&telemetry_lock);
 
-    if (now_us - t->last_motion_us >= TELEMETRY_MOTION_PERIOD_US)
+    if (near_limit || now_us - t->last_motion_us >= TELEMETRY_MOTION_PERIOD_US)
         send_motion(state, now_us);
 
     if (now_us - t->last_edge_us >= TELEMETRY_EDGE_PERIOD_US)
@@ -224,6 +244,7 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
     if (!was_streaming) {
         t->motion_dx = 0;
         t->motion_dy = 0;
+        t->motion_speed[0] = t->motion_speed[1] = t->motion_speed[2] = 0;
     }
     if (source == PACKET_SOURCE_USB) {
         t->local_until_us     = stream;

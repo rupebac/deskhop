@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define HOST_API_VERSION 1
+#define HOST_API_VERSION 2
 
 /* TELEMETRY_SUB_MSG data[0] flags */
 #define TELEMETRY_SUB_STREAM  0x01 // Stream telemetry to the requesting host
@@ -21,6 +21,7 @@ enum telemetry_kind_e {
     TELEMETRY_MOTION = 1, // data[1] seq, data16[1] dy, data32[1] dx (scaled units, summed)
     TELEMETRY_EDGE   = 2, // data[1] flags, data16[1] est_x, data16[2] push, data16[3] pressure
     TELEMETRY_EVENT  = 3, // data[1] event, data[2] detail, data[3] active output, data16[2] est_x, data16[3] value
+    TELEMETRY_SPEED  = 4, // data[1] seq, data16[1..3] dx split over slow/mid/fast speed (int16), gaming mode only
 };
 
 /* TELEMETRY_EDGE flags */
@@ -62,6 +63,7 @@ typedef struct {
     uint64_t last_edge_us;
     int32_t motion_dx;
     int32_t motion_dy;
+    float motion_speed[3]; // motion_dx split by gaming_edge_speed_weights()
     uint8_t motion_seq;
 } telemetry_t;
 

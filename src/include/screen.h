@@ -60,7 +60,9 @@ typedef struct {
     uint32_t gaming_edge_threshold;
     uint32_t gaming_edge_window_ms;     // Decay time constant in milliseconds
     uint32_t gaming_edge_max_vertical;  // Vertical allowance before adding half the horizontal push
-    uint16_t gaming_edge_scale_q8;      // Estimated screen coordinates per scaled mouse unit, Q8
+    uint16_t gaming_edge_scale_q8;      // Estimated screen coordinates per scaled mouse unit, Q8, at medium speed
+    uint16_t gaming_edge_scale_slow_q8; // Same at slow speed, 0 = same as medium (models host acceleration)
+    uint16_t gaming_edge_scale_fast_q8; // Same at fast speed, 0 = same as medium
     uint16_t gaming_edge_zone;          // Distance from the facing edge in screen coordinates
     uint16_t gaming_edge_push;          // Push required inside the zone, in scaled mouse units
     uint8_t gaming_edge_assist;
