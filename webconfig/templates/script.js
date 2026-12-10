@@ -334,8 +334,16 @@ function trParams() {
 /* The wall facing the other PC: a left output faces right */
 function trFacingWall() { return trParams().pos === 1 ? 'R' : 'L'; }
 
+/* The full screen calibration pauses switching on its own (sweeps hit the facing wall), unless the
+   page acts as companion, whose whole point is testing real switches */
+function trCalibrating() {
+  return document.fullscreenElement === document.getElementById('tr-overlay') &&
+         !document.getElementById('tr-companion').checked;
+}
+
 async function trSubscribe() {
-  const flags = TR.live ? SUB_STREAM | (document.getElementById('tr-dry').checked ? SUB_DRY_RUN : 0) : 0;
+  const dry = document.getElementById('tr-dry').checked || trCalibrating();
+  const flags = TR.live ? SUB_STREAM | (dry ? SUB_DRY_RUN : 0) : 0;
   const lease = 2500;
   await sendReport(packetType.telemetrySubMsg, [flags, 0, lease & 0xff, lease >> 8]);
 }
@@ -475,6 +483,16 @@ async function trFullscreen() {
   const overlay = document.getElementById('tr-overlay');
   overlay.style.display = 'flex';
   await overlay.requestFullscreen().catch(() => { overlay.style.display = ''; });
+}
+
+/* Entering or leaving the calibration screen changes whether switching is paused */
+async function trCalibrationModeChanged() {
+  const paused = trCalibrating();
+  document.getElementById('tr-overlay-paused').textContent = paused
+    ? 'Switching to the other PC is paused while this screen is open.'
+    : 'Act as companion is on: switching is live, push into the facing wall to test it.';
+  if (TR.live)
+    await trSubscribe();
 }
 
 /* Fractional display scaling can stop the cursor a pixel short of the last column */
@@ -667,6 +685,7 @@ async function trSendHint(heartbeat) {
 document.addEventListener('mousemove', trOnMove);
 setInterval(() => trSendHint(true), 100);
 document.addEventListener('fullscreenchange', () => {
+  trCalibrationModeChanged();
   if (!document.fullscreenElement) {
     document.getElementById('tr-overlay').style.display = '';
     TR.real = null;

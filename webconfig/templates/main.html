@@ -140,7 +140,7 @@
           <div class="tr-controls">
             <label><input type="checkbox" id="tr-live" onchange="trToggleLive()"> Live view</label>
             <label><input type="checkbox" id="tr-dry" onchange="trSubscribe()"> Dry run</label>
-            <label><input type="checkbox" id="tr-companion"> Act as companion (full screen only)</label>
+            <label><input type="checkbox" id="tr-companion" onchange="trCalibrationModeChanged()"> Act as companion (full screen only)</label>
             <button class="button button-outline" onclick="trFullscreen()">Full screen calibration</button>
           </div>
 
@@ -182,8 +182,9 @@
       <div id="tr-overlay" class="tr-overlay">
         <div class="tr-overlay-text">
           <h3>Sweep wall to wall</h3>
+          <p><b id="tr-overlay-paused"></b></p>
           <p>Move the cursor all the way to one side, then across to the other side and stop at the wall. Repeat a few times, slow and fast.<br />
-          Then push into the wall facing the other PC to test switching (enable Dry run to stay here). Press Esc when done.</p>
+          Also hit the wall facing the other PC a few times; after Esc, the Events list shows where a push would have switched. Press Esc when done.</p>
           <p id="tr-overlay-cal"></p>
         </div>
       </div>
