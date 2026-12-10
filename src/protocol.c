@@ -38,6 +38,10 @@ const field_map_t api_field_map[] = {
     { 23, false, UINT32, 4, offsetof(device_t, config.output[0].gaming_edge_threshold) },
     { 24, false, UINT32, 4, offsetof(device_t, config.output[0].gaming_edge_window_ms) },
     { 25, false, UINT32, 4, offsetof(device_t, config.output[0].gaming_edge_max_vertical) },
+    { 26, false, UINT16, 2, offsetof(device_t, config.output[0].gaming_edge_scale_q8) },
+    { 27, false, UINT16, 2, offsetof(device_t, config.output[0].gaming_edge_zone) },
+    { 28, false, UINT16, 2, offsetof(device_t, config.output[0].gaming_edge_push) },
+    { 29, false, UINT8 , 1, offsetof(device_t, config.output[0].gaming_edge_assist) },
 
     /* Output B */
     { 40, false, UINT32, 4, offsetof(device_t, config.output[1].number) },
@@ -59,6 +63,10 @@ const field_map_t api_field_map[] = {
     { 53, false, UINT32, 4, offsetof(device_t, config.output[1].gaming_edge_threshold) },
     { 54, false, UINT32, 4, offsetof(device_t, config.output[1].gaming_edge_window_ms) },
     { 55, false, UINT32, 4, offsetof(device_t, config.output[1].gaming_edge_max_vertical) },
+    { 56, false, UINT16, 2, offsetof(device_t, config.output[1].gaming_edge_scale_q8) },
+    { 57, false, UINT16, 2, offsetof(device_t, config.output[1].gaming_edge_zone) },
+    { 58, false, UINT16, 2, offsetof(device_t, config.output[1].gaming_edge_push) },
+    { 59, false, UINT8 , 1, offsetof(device_t, config.output[1].gaming_edge_assist) },
 
     /* Common config */
     { 70, false, UINT32, 4, offsetof(device_t, config.version) },
@@ -71,6 +79,7 @@ const field_map_t api_field_map[] = {
     { 77, false, UINT16, 2, offsetof(device_t, config.jump_threshold) },
     { 83, false, UINT8,  1, offsetof(device_t, config.gaming_mode_on_boot) },
     { 84, false, UINT8,  1, offsetof(device_t, config.gaming_edge_enabled) },
+    { 85, false, UINT8,  1, offsetof(device_t, config.gaming_entry_sync) },
 
     /* Firmware */
     { 78, true,  UINT16, 2, offsetof(device_t, _running_fw.version) },

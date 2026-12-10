@@ -95,6 +95,10 @@ void load_config(device_t *state) {
         memcpy(running_config, &default_config, sizeof(config_t));
 }
 
+_Static_assert(sizeof(config_t) <= FLASH_PAGE_SIZE, "Configuration must fit in one flash page");
+_Static_assert(offsetof(config_t, checksum) == sizeof(config_t) - sizeof(uint32_t),
+               "Configuration checksum must be the last four bytes");
+
 void save_config(device_t *state) {
     uint8_t *raw_config = (uint8_t *)&state->config;
 

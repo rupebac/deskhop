@@ -22,6 +22,7 @@ const config_t default_config = {
     .kbd_led_as_indicator = KBD_LED_AS_INDICATOR,
     .jump_threshold = JUMP_THRESHOLD,
 
+    .gaming_entry_sync = GAMING_ENTRY_SYNC,
     .gaming_mode_on_boot = true,
     .gaming_edge_enabled = false,  // Global gaming edge switching disabled by default
 
@@ -47,6 +48,10 @@ const config_t default_config = {
             .gaming_edge_threshold = GAMING_EDGE_THRESHOLD,
             .gaming_edge_window_ms = GAMING_EDGE_WINDOW_MS,
             .gaming_edge_max_vertical = GAMING_EDGE_MAX_VERTICAL,
+            .gaming_edge_scale_q8 = GAMING_EDGE_SCALE_Q8,
+            .gaming_edge_zone = GAMING_EDGE_ZONE,
+            .gaming_edge_push = GAMING_EDGE_PUSH,
+            .gaming_edge_assist = GAMING_EDGE_ASSIST,
         },
         [OUTPUT_B] = {
             .number = OUTPUT_B,
@@ -69,6 +74,10 @@ const config_t default_config = {
             .gaming_edge_threshold = GAMING_EDGE_THRESHOLD,
             .gaming_edge_window_ms = GAMING_EDGE_WINDOW_MS,
             .gaming_edge_max_vertical = GAMING_EDGE_MAX_VERTICAL,
+            .gaming_edge_scale_q8 = GAMING_EDGE_SCALE_Q8,
+            .gaming_edge_zone = GAMING_EDGE_ZONE,
+            .gaming_edge_push = GAMING_EDGE_PUSH,
+            .gaming_edge_assist = GAMING_EDGE_ASSIST,
         }
     }
 };

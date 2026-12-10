@@ -81,6 +81,7 @@ typedef struct {
 
     uint8_t gaming_mode_on_boot;
     uint8_t gaming_edge_enabled;  // Global enable for edge switching in gaming mode
+    uint8_t gaming_entry_sync;
 
     output_t output[NUM_SCREENS];
     uint32_t _reserved;
