@@ -307,7 +307,7 @@ const TR = {
   lastMove: 0,
   lastHint: 0,
 };
-const SUB_STREAM = 0x01, SUB_DRY_RUN = 0x02;
+const SUB_STREAM = 0x01, SUB_DRY_RUN = 0x02, SUB_RELEASE = 0x04;
 const HINT_X_VALID = 0x01, HINT_AT_EDGE = 0x02, HINT_Y_VALID = 0x08;
 const FIRE_NAMES = ['other', 'gesture', 'edge assist', 'host hint'];
 
@@ -344,8 +344,13 @@ function trCalibrating() {
 }
 
 async function trSubscribe() {
-  const dry = document.getElementById('tr-dry').checked || trCalibrating();
-  const flags = TR.live ? SUB_STREAM | (dry ? SUB_DRY_RUN : 0) : 0;
+  const dry = TR.live && (document.getElementById('tr-dry').checked || trCalibrating());
+  let flags = (TR.live ? SUB_STREAM : 0) | (dry ? SUB_DRY_RUN : 0);
+
+  /* Dry run only extends on DeskHop (other tabs can't cancel it), so end ours explicitly */
+  if (!dry && TR.dryRequested)
+    flags |= SUB_RELEASE;
+  TR.dryRequested = dry;
   const lease = 2500;
   await sendReport(packetType.telemetrySubMsg, [flags, 0, lease & 0xff, lease >> 8]);
 }
@@ -405,6 +410,7 @@ function trHandleTelemetry(view) {
     trTrackAhead(wasInZone);
     trRender();
     trWizPressure();
+    trPauseConfirm();
   } else if (kind === 3) {  /* EVENT */
     trEvent(view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint16(7, true), view.getUint16(9, true));
   }
@@ -524,6 +530,20 @@ async function trFullscreen(mode = 'calibrate') {
   });
 }
 
+/* Show what DeskHop itself reports, so a pause that didn't reach the board is visible at once */
+function trPauseConfirm() {
+  const banner = document.getElementById('tr-overlay-paused');
+  if (!document.fullscreenElement || !TR.edge)
+    return;
+
+  const paused = (TR.edge.flags & 0x80) !== 0;
+  if (trCalibrating()) {
+    banner.textContent = paused ? 'DeskHop confirms: switching to the other PC is paused while this screen is open.'
+                                : 'Switching is NOT paused on DeskHop yet. Avoid pushing into the edge facing the other PC.';
+    banner.className = paused ? 'tr-wiz-paused ok' : 'tr-wiz-paused bad';
+  }
+}
+
 /* Entering or leaving the calibration screen changes whether switching is paused */
 async function trCalibrationModeChanged() {
   const paused = trCalibrating();
@@ -531,9 +551,11 @@ async function trCalibrationModeChanged() {
     TR.mode === 'align' ? trAlignStart() : trWizStart();
   if (!paused)
     trWizStop();
-  document.getElementById('tr-overlay-paused').textContent = paused
-    ? 'Switching to the other PC is paused while this screen is open.'
+  const banner = document.getElementById('tr-overlay-paused');
+  banner.textContent = paused
+    ? 'Pausing switching to the other PC...'
     : 'Act as companion is on: switching is live, push into the facing wall to test it.';
+  banner.className = paused ? 'tr-wiz-paused' : 'tr-wiz-paused bad';
   if (TR.live)
     await trSubscribe();
 }

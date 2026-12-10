@@ -715,3 +715,5 @@ img {
 @keyframes tr-move { 0% { left: var(--from); opacity: 0; } 10% { opacity: 1; } 85% { left: var(--to); opacity: 1; } 100% { left: var(--to); opacity: 0; } }
 @keyframes tr-check { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .tr-wiz-progress .tick { display: inline-block; animation: tr-check .3s ease-out; }
+.tr-wiz-paused.ok { color: #3c7a24; font-weight: bold; }
+.tr-wiz-paused.bad { color: #c0392b; font-weight: bold; }
