@@ -2542,6 +2542,9 @@ async function enterBootloaderHandler() {
   await sendReport(packetType.firmwareUpgradeMsg, true, true);
 }
 
+/* Marks a field whose value on the boards is unknown after a failed write */
+const unknownValue = '\u0000unknown';
+
 async function valueChangedHandler(element) {
   var key = element.getAttribute('data-key');
   var dataType = element.getAttribute('data-type');
@@ -2549,14 +2552,20 @@ async function valueChangedHandler(element) {
   var origValue = element.getAttribute('fetched-value');
   var newValue = getValue(element);
 
+  /* Nothing to send for a field that is still empty (not read from DeskHop yet) */
+  if (newValue === '')
+    return true;
+
   if (origValue != newValue) {
     uintBuffer = packValue(element, key, dataType);
 
     /* Send to both devices */
     const sent = await sendReport(packetType.setValMsg, uintBuffer, true);
 
-    /* Only a value that reached DeskHop counts as current, so a retry or Save sends it again */
+    /* Only a value that reached DeskHop counts as current. After a failure we don't know which
+       board got it (the proxy goes first), so any later value, even the old one, is resent. */
     if (!sent) {
+      element.setAttribute('fetched-value', unknownValue);
       element.classList.add('unsaved');
       alert('Could not send this change to DeskHop. Check the connection, then change the field or click Save to retry.');
       return false;
@@ -2578,6 +2587,10 @@ async function saveHandler() {
     var origValue = element.getAttribute('fetched-value')
 
     if (element.hasAttribute('readonly'))
+      continue;
+
+    /* Never write fields that weren't read from DeskHop yet, they'd overwrite real settings */
+    if (!element.hasAttribute('fetched-value'))
       continue;
 
     if (origValue != getValue(element) && !(await valueChangedHandler(element)))
