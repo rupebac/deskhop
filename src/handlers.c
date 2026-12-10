@@ -252,10 +252,14 @@ void handle_mouse_abs_uart_msg(uart_packet_t *packet, device_t *state) {
     mouse_report_t *mouse_report = (mouse_report_t *)packet->data;
     queue_mouse_report(mouse_report, state);
 
-    /* A keyboard hotkey on this board may use these coordinates for arrival. */
+    /* A keyboard hotkey on this board may use these coordinates for arrival. In gaming mode the
+       reports are relative, so follow the height like the mouse board does instead. */
     if (!state->gaming_mode || mouse_report->mode == ABSOLUTE) {
         state->pointer_x = mouse_report->x;
         state->pointer_y = mouse_report->y;
+    } else {
+        int32_t y = state->pointer_y + mouse_report->y * state->config.output[state->active_output].speed_y;
+        state->pointer_y = y < MIN_SCREEN_COORD ? MIN_SCREEN_COORD : y > MAX_SCREEN_COORD ? MAX_SCREEN_COORD : y;
     }
     state->mouse_buttons = mouse_report->buttons;
 

@@ -158,7 +158,15 @@ void switch_to_another_pc(device_t *state, enum screen_pos_e direction) {
 
     mouse_report_t hidden_pointer = {.y = mouse_y, .x = MAX_SCREEN_COORD};
 
-    output_mouse_report(&hidden_pointer, state);
+    /* In gaming mode the leaving PC is often running a game: only warp it if absolute reports are
+       allowed (Sync Cursor to Entry Edge), and use the real height when a host helper reported it */
+    bool absolute_ok = !state->gaming_mode || state->config.gaming_entry_sync;
+    int16_t host_y;
+    if (state->gaming_mode && host_hint_y(state, time_us_64(), state->active_output, &host_y))
+        state->pointer_y = host_y;
+
+    if (absolute_ok)
+        output_mouse_report(&hidden_pointer, state);
     set_active_output(state, output_to);
     state->pointer_x = (direction == LEFT) ? MAX_SCREEN_COORD : MIN_SCREEN_COORD;
     state->pointer_y = scale_y_coordinate(output->number, 1 - output->number, state);
