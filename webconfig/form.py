@@ -71,6 +71,8 @@ OUTPUT_ = [
     FormField(17, "Edge Zone Width", None, {}, "uint16", "number"),
     FormField(18, "Push Required in Edge Zone", None, {}, "uint16", "number"),
     FormField(19, "Enable Edge Assist", None, {}, "uint8", "checkbox"),
+    FormField(20, "Position Scale, slow moves (0 = same)", None, {}, "uint16", "number"),
+    FormField(21, "Position Scale, fast moves (0 = same)", None, {}, "uint16", "number"),
 ]
 
 def generate_output(base, data):

@@ -327,6 +327,8 @@ function trParams() {
     pos: apiValue(trKey(7)),           /* 1 = left, 2 = right */
     threshold: apiValue(trKey(13)),
     scale: apiValue(trKey(16)),
+    slow: apiValue(trKey(20)),
+    fast: apiValue(trKey(21)),
     zone: apiValue(trKey(17)),
     push: apiValue(trKey(18)),
   };
@@ -385,6 +387,10 @@ function trHandleTelemetry(view) {
     const dx = view.getInt32(7, true);
     if (TR.stroke)
       TR.stroke.dx += dx;
+  } else if (kind === 4) {  /* SPEED: the same dx split over slow / mid / fast */
+    if (TR.stroke)
+      for (let k = 0; k < 3; k++)
+        TR.stroke.split[k] += view.getInt16(5 + 2 * k, true);
   } else if (kind === 2) {  /* EDGE */
     const wasInZone = TR.edge && (TR.edge.flags & 0x08);
     TR.edge = {
@@ -543,7 +549,7 @@ function trWallChange(from, to) {
 
   /* Leaving a wall starts a sweep */
   if (from && !to)
-    TR.stroke = {from, dx: 0, t0: performance.now()};
+    TR.stroke = {from, dx: 0, split: [0, 0, 0], t0: performance.now()};
 
   if (!to)
     return;
@@ -553,7 +559,8 @@ function trWallChange(from, to) {
     const sign = to === 'R' ? 1 : -1;
     const units = TR.stroke.dx * sign;
     if (units > 0)
-      TR.sweeps.push({units, ms: Math.round(performance.now() - TR.stroke.t0)});
+      TR.sweeps.push({units, ms: Math.round(performance.now() - TR.stroke.t0),
+                      split: TR.stroke.split.map(v => v * sign)});
   }
   TR.stroke = null;
 
@@ -590,11 +597,65 @@ function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 }
 
+function clampScale(v) { return Math.max(32, Math.min(4096, Math.round(v))); }
+function spreadOf(widths) { return Math.round((Math.max(...widths) / Math.min(...widths) - 1) * 100); }
+
+/* Solve a 3x3 linear system (Gaussian elimination with pivoting) */
+function solve3(M, r) {
+  const A = M.map((row, i) => [...row, r[i]]);
+  for (let c = 0; c < 3; c++) {
+    const p = [c, c + 1, c + 2].filter(i => i < 3).reduce((a, b) => Math.abs(A[b][c]) > Math.abs(A[a][c]) ? b : a);
+    [A[c], A[p]] = [A[p], A[c]];
+    if (Math.abs(A[c][c]) < 1e-12)
+      return null;
+    for (let i = 0; i < 3; i++) {
+      if (i === c) continue;
+      const f = A[i][c] / A[c][c];
+      for (let j = c; j < 4; j++)
+        A[i][j] -= f * A[c][j];
+    }
+  }
+  return A.map((row, i) => row[3] / row[i]);
+}
+
+/* Fit the slow / mid / fast scale so every sweep, at whatever speed, adds up to one screen width.
+   Each sweep's movement comes already split by speed, exactly as DeskHop weights it. A mild
+   smoothness term keeps the curve sane where a speed wasn't used much. */
+function trFitCurve() {
+  const rows = TR.sweeps.filter(s => s.split && s.split.some(v => v)).map(s => s.split.map(v => v / 256));
+  if (rows.length < 4)
+    return null;
+
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], r = [0, 0, 0];
+  for (const a of rows)
+    for (let i = 0; i < 3; i++) {
+      r[i] += a[i] * MAX_COORD;
+      for (let j = 0; j < 3; j++)
+        M[i][j] += a[i] * a[j];
+    }
+
+  const lambda = 0.02 * (M[0][0] + M[1][1] + M[2][2]) / 3;
+  const L = [[1, -1, 0], [-1, 2, -1], [0, -1, 1]];
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3; j++)
+      M[i][j] += lambda * L[i][j];
+
+  const g = solve3(M, r);
+  if (!g || g.some(v => !isFinite(v) || v <= 0))
+    return null;
+
+  const [slow, mid, fast] = g.map(clampScale);
+  const widths = rows.map(a => a[0] * slow + a[1] * mid + a[2] * fast);
+  return {slow, mid, fast, spread: spreadOf(widths)};
+}
+
 function trSuggestion() {
   const result = {};
   if (TR.sweeps.length >= 2) {
     const units = median(TR.sweeps.map(s => s.units));
-    result.scale = Math.max(32, Math.min(4096, Math.round(MAX_COORD * 256 / units)));
+    result.scale = clampScale(MAX_COORD * 256 / units);
+    result.flatSpread = spreadOf(TR.sweeps.map(s => s.units));
+    result.curve = trFitCurve();
   }
   if (TR.drift.length >= 3) {
     const p90 = percentile(TR.drift, 0.9);
@@ -614,8 +675,13 @@ function trShowCalibration() {
     const spread = Math.round((Math.max(...units) / Math.min(...units) - 1) * 100);
     lines.push(`median ${median(units)} units per screen width, spread ${spread}% between fast and slow sweeps`);
   }
-  if (s.scale)
+  if (s.curve) {
+    lines.push(`speed-aware scale: slow ${s.curve.slow}, medium ${s.curve.mid}, fast ${s.curve.fast} ` +
+               `(now ${p.slow || p.scale} / ${p.scale} / ${p.fast || p.scale})`);
+    lines.push(`error between sweeps: ${s.flatSpread}% with one scale, ${s.curve.spread}% with the speed-aware one`);
+  } else if (s.scale) {
     lines.push(`suggested Position Scale: ${s.scale} (now ${p.scale})`);
+  }
   if (TR.drift.length)
     lines.push(`estimate error at the facing wall: median ${median(TR.drift)}, worst ${Math.max(...TR.drift)} (${TR.drift.length} hits)`);
   if (s.zone)
@@ -645,7 +711,10 @@ async function trApplyCalibration() {
   }
 
   const s = trSuggestion();
-  const updates = [[trKey(16), s.scale], [trKey(17), s.zone]].filter(([, v]) => v);
+  /* Speed-aware curve when there's enough data, otherwise one scale (and a flat curve) */
+  const scales = s.curve ? [[trKey(16), s.curve.mid], [trKey(20), s.curve.slow], [trKey(21), s.curve.fast]]
+               : s.scale ? [[trKey(16), s.scale], [trKey(20), 0], [trKey(21), 0]] : [];
+  const updates = [...scales, ...(s.zone ? [[trKey(17), s.zone]] : [])];
 
   if (!updates.length) {
     alert('Do at least two full sweeps first (and three hits on the facing wall for the zone).');
@@ -717,7 +786,7 @@ window.addEventListener('beforeunload', () => {
    1 go to the far wall, 2 six sweeps (slow, then normal), 3 touch the facing wall three times,
    4 push like a real switch (dry run reports it), 5 results */
 
-const WIZ_SWEEPS = 6, WIZ_SLOW_SWEEPS = 3, WIZ_FACING_HITS = 3;
+const WIZ_SWEEPS = 8, WIZ_SLOW_SWEEPS = 3, WIZ_NORMAL_SWEEPS = 3, WIZ_FACING_HITS = 3;
 const WIZ_TITLES = ['', 'Get ready', 'Sweep across', 'Touch the edge', 'Push to switch', 'Done'];
 
 function trFarWall() { return trFacingWall() === 'R' ? 'L' : 'R'; }
@@ -818,11 +887,13 @@ function trWizRender() {
   } else if (w.step === 2) {
     const done = TR.sweeps.length - w.sweepBase;
     const slow = done < WIZ_SLOW_SWEEPS;
+    const fast = done >= WIZ_SLOW_SWEEPS + WIZ_NORMAL_SWEEPS;
     const target = TR.wall === 'L' ? 'R' : TR.wall === 'R' ? 'L' : (TR.stroke ? (TR.stroke.from === 'L' ? 'R' : 'L') : facing);
     text = `Move across to the <b>${wallName(target)}</b> edge and stop at the wall, ` +
-           (slow ? '<b>slowly</b>.' : 'at your <b>normal speed</b>.') + ' Then come back the same way.';
+           (slow ? '<b>slowly</b>.' : fast ? '<b>quickly</b>, a fast flick.' : 'at your <b>normal speed</b>.') +
+           ' Then come back the same way. Different speeds let DeskHop learn your pointer acceleration.';
     progress = trWizTicks(done, WIZ_SWEEPS);
-    trWizAnimate(edgeX(target === 'L' ? 'R' : 'L'), edgeX(target), slow ? 3 : 1.2, target);
+    trWizAnimate(edgeX(target === 'L' ? 'R' : 'L'), edgeX(target), slow ? 3 : fast ? 0.6 : 1.2, target);
   } else if (w.step === 3) {
     const done = TR.drift.length - w.driftBase;
     text = `Move a little away from the <b>${wallName(facing)}</b> edge (towards the other PC) and back to it until it stops. ` +
@@ -863,7 +934,9 @@ async function trWizApply() {
     return;
 
   /* Saved: leave the calibration screen, which also turns switching back on */
-  const saved = [s.scale && `Position Scale ${s.scale}`, s.zone && `Edge Zone Width ${s.zone}`].filter(Boolean).join(', ');
+  const scale = s.curve ? `Position Scale ${s.curve.slow} / ${s.curve.mid} / ${s.curve.fast} (slow / medium / fast)`
+                        : s.scale && `Position Scale ${s.scale}`;
+  const saved = [scale, s.zone && `Edge Zone Width ${s.zone}`].filter(Boolean).join(', ');
   el('tr-wiz-text').innerHTML = `Saved ${saved} on both boards. Switching is back on.`;
   el('tr-wiz-apply').style.display = 'none';
   setTimeout(() => document.fullscreenElement && document.exitFullscreen(), 1500);
