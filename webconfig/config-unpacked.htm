@@ -753,7 +753,6 @@ img {
             <hr />
             <button data-handler="blinkHandler" class="button button-clear button-shifted online">Blink</button><br />
             <button data-handler="blinkBothHandler" class="button button-clear button-shifted online">Blink both</button><br />
-            <button data-handler="enterBootloaderHandler" class="button button-clear button-shifted online">Bootloader</button><br />
             <button data-handler="wipeConfigHandler" class="button button-clear button-shifted online">Wipe Config</button><br />
 
           </div>
@@ -2434,11 +2433,10 @@ async function connectHandler() {
     return;
 
   device = devices[0];
-  device.open().then(async () => {
-    device.addEventListener('inputreport', handleInputReport);
-    document.querySelectorAll('.online').forEach(element => { element.style.opacity = 1.0; });
-    await readHandler();
-  });
+  await device.open();
+  device.addEventListener('inputreport', handleInputReport);
+  document.querySelectorAll('.online').forEach(element => { element.style.opacity = 1.0; });
+  await sendReport(packetType.getValAllMsg);
 }
 
 async function blinkHandler() {
@@ -2469,7 +2467,8 @@ function setValue(element, value) {
 
 function updateElement(key, event) {
   var dataOffset = 4;
-  var element = document.querySelector(`[data-key="${key}"]`);
+  /* Range fields have a readonly number box and the .api slider with the same key, update the slider */
+  var element = document.querySelector(`.api[data-key="${key}"]`) || document.querySelector(`[data-key="${key}"]`);
 
   if (!element)
     return;
@@ -2503,8 +2502,11 @@ function updateElement(key, event) {
 }
 
 async function readHandler() {
-  if (!device || !device.opened)
+  /* Connecting reads everything already */
+  if (!device || !device.opened) {
     await connectHandler();
+    return;
+  }
 
   await sendReport(packetType.getValAllMsg);
 }
@@ -2533,14 +2535,14 @@ async function rebootHandler() {
     return;
   }
 
+  /* Stop live view first, so no lease or dry run outlives the page and nothing polls a closed device */
+  await trStopLive();
+
   device.removeEventListener('inputreport', handleInputReport);
   await device.close();
   document.querySelectorAll('.online').forEach(element => { element.style.opacity = ''; });
 }
 
-async function enterBootloaderHandler() {
-  await sendReport(packetType.firmwareUpgradeMsg, true, true);
-}
 
 /* Marks a field whose value on the boards is unknown after a failed write */
 const unknownValue = '\u0000unknown';
@@ -2628,9 +2630,12 @@ const SUB_STREAM = 0x01, SUB_DRY_RUN = 0x02;
 const HINT_X_VALID = 0x01, HINT_AT_EDGE = 0x02;
 const FIRE_NAMES = ['other', 'gesture', 'edge assist', 'host hint'];
 
+/* NaN until the value was read from DeskHop (Number('') would be 0, i.e. output A) */
 function apiValue(key) {
-  const element = document.querySelector(`[data-key="${key}"]`);
-  return element ? Number(element.value) : NaN;
+  const element = document.querySelector(`.api[data-key="${key}"]`) || document.querySelector(`[data-key="${key}"]`);
+  if (!element || element.value === '' || !element.hasAttribute('fetched-value'))
+    return NaN;
+  return Number(element.value);
 }
 
 /* Our own output (the PC this page runs on) and its settings */
@@ -2652,6 +2657,17 @@ async function trSubscribe() {
   const flags = TR.live ? SUB_STREAM | (document.getElementById('tr-dry').checked ? SUB_DRY_RUN : 0) : 0;
   const lease = 2500;
   await sendReport(packetType.telemetrySubMsg, [flags, 0, lease & 0xff, lease >> 8]);
+}
+
+async function trStopLive() {
+  if (!TR.live)
+    return;
+
+  TR.live = false;
+  clearInterval(TR.timer);
+  document.getElementById('tr-live').checked = false;
+  document.getElementById('tr-dry').checked = false;
+  await trSubscribe();
 }
 
 async function trToggleLive() {
@@ -2696,6 +2712,19 @@ function trHandleTelemetry(view) {
 }
 
 function trEvent(event, detail, active, est, value) {
+  /* After a switch the cursor isn't where the page last saw it */
+  if (event === 2) {
+    TR.wall = null;
+    TR.stroke = null;
+  }
+
+  /* The calibration hotkey saved a new scale on both boards, show it */
+  if (event === 3 && value) {
+    const element = document.querySelector(`.api[data-key="${(detail === 1 ? 40 : 10) + 16}"]`);
+    if (element)
+      setValue(element, value);
+  }
+
   const dir = value === 1 ? 'left' : value === 2 ? 'right' : '';
   const text = {
     1: `would switch ${dir} (${FIRE_NAMES[detail] || detail})`,
@@ -2767,10 +2796,13 @@ async function trFullscreen() {
   await overlay.requestFullscreen().catch(() => { overlay.style.display = ''; });
 }
 
+/* Fractional display scaling can stop the cursor a pixel short of the last column */
+const WALL_MARGIN_PX = 2;
+
 function trWallAt(clientX) {
-  if (clientX <= 0)
+  if (clientX <= WALL_MARGIN_PX - 1)
     return 'L';
-  if (clientX >= window.innerWidth - 1)
+  if (clientX >= window.innerWidth - WALL_MARGIN_PX)
     return 'R';
   return null;
 }
@@ -2793,6 +2825,12 @@ function trOnMove(event) {
 }
 
 function trWallChange(from, to) {
+  /* Sweeps only mean something in gaming mode, where the estimate is used */
+  if (!TR.edge || !(TR.edge.flags & 0x01)) {
+    TR.stroke = null;
+    return;
+  }
+
   /* Leaving a wall starts a sweep */
   if (from && !to)
     TR.stroke = {from, dx: 0, t0: performance.now()};
@@ -2891,6 +2929,11 @@ function trResetCalibration() {
 }
 
 async function trApplyCalibration() {
+  if (isNaN(trRole())) {
+    alert('Read the settings from DeskHop first, so the page knows which output this PC is.');
+    return;
+  }
+
   const s = trSuggestion();
   const updates = [[trKey(16), s.scale], [trKey(17), s.zone]].filter(([, v]) => v);
 
@@ -2926,8 +2969,9 @@ async function trSendHint(heartbeat) {
   const now = performance.now();
   if (!heartbeat && now - TR.lastHint < 15)
     return;
-  /* Only while the cursor is actually moving on this PC, otherwise let the hint expire */
-  if (now - TR.lastMove > 1000)
+  /* Only while the cursor is on this PC: recently moved, or parked at the facing wall (pushing into
+     a wall fires no mousemove, and that's exactly when DeskHop needs the "at edge" hint) */
+  if (now - TR.lastMove > 1000 && TR.wall !== trFacingWall())
     return;
   TR.lastHint = now;
 
