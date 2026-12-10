@@ -273,6 +273,18 @@ Your main screens need to be in the middle, and secondary screen(s) on the edges
 
 ![Multiple screens per output](img/deskhop-scr.png)
 
+### Live configuration (this fork)
+
+The configuration interface is always available, so you don't need to reboot into configuration mode and your mouse keeps working while you change settings.
+
+1. Open `config.htm` in Chromium / Chrome / Edge. Save a copy from the DESKHOP drive once (see below), or use `webconfig/config.htm` from this repo.
+1. Click connect and pick the "DeskHop Switch" device (`1209:c000`). Changes apply as soon as you change a field, on both boards.
+1. Click save to keep them across reboots. "Exit" just disconnects the page; nothing reboots.
+
+A few settings only apply later: the boot protocol and port options take effect when you re-plug the keyboard/mouse into DeskHop, and "Start in Gaming Mode" at the next boot. On Linux, Chromium needs access to the hidraw device, see the udev rule below.
+
+Firmware 0.74 changes the USB layout (third HID interface, `bcdDevice` 0x0101). Flash one board; the other one updates itself over the serial link.
+
 ### Web configuration mode
 
 Starting with fw 0.6, an improved configuration mode is introduced. To configure your device, follow these instructions:
@@ -300,10 +312,11 @@ Starting with fw 0.6, an improved configuration mode is introduced. To configure
 
 **A**: You probably need to tweak /dev permissions or create a corresponding udev rules file and make sure your user is in the right group, like so:
 
-/etc/udev/rules.d/99-deskhop.rules
+/etc/udev/rules.d/70-deskhop.rules (the `uaccess` tag must be applied before 73-seat-late.rules)
 
 ```plain
-KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="c000", GROUP="plugdev", MODE="0660"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="c000", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="107c", TAG+="uaccess"
 ```
 
 </details><br />
@@ -334,7 +347,7 @@ Some features are missing on purpose, despite the fact it would make the device 
 - All packets exchanged between devices are of fixed length, config options transferred are limited to a short list. Most options are read-only. Cross-device firmware upgrades can be disabled.
 - There is no bluetooth or wifi, networking, Internet access, etc.
 - No connected computer is considered trusted under any circumstances.
-- Configuration mode is automatically disabled after a period of inactivity.
+- Configuration mode is automatically disabled after a period of inactivity. *This fork keeps the configuration interface always available: any program on either computer can read and change settings, save, wipe or reboot DeskHop (firmware upgrades remain blocked).*
 - Entirety of the code is open source, without any binary blobs and thoroughly commented to explain its purpose. I encourage you to never trust anyone and always make sure you know what you are running by doing a manual audit.
 
 This still doesn't guarantee anything, but I believe it makes a reasonable set of ground rules to keep you safe and protected.

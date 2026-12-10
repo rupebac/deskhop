@@ -87,8 +87,16 @@ async function connectHandler() {
     return;
 
   var devices = await navigator.hid.requestDevice({
-    filters: [{ vendorId: 0x2e8a, productId: 0x107c, usagePage: 0xff00, usage: 0x10 }]
+    filters: [
+      /* Normal mode: the config interface is always available, no reboot needed */
+      { vendorId: 0x1209, productId: 0xc000, usagePage: 0xff00, usage: 0x10 },
+      /* Config mode (the one serving this page from its disk) */
+      { vendorId: 0x2e8a, productId: 0x107c, usagePage: 0xff00, usage: 0x10 },
+    ]
   });
+
+  if (!devices.length)
+    return;
 
   device = devices[0];
   device.open().then(async () => {
@@ -173,8 +181,21 @@ async function handleInputReport(event) {
   updateElement(key, event);
 }
 
+const configModeProductId = 0x107c;
+
 async function rebootHandler() {
-  await sendReport(packetType.rebootMsg);
+  if (!device || !device.opened)
+    return;
+
+  /* Config mode has to reboot to get back to normal; in normal mode we just let go */
+  if (device.productId === configModeProductId) {
+    await sendReport(packetType.rebootMsg);
+    return;
+  }
+
+  device.removeEventListener('inputreport', handleInputReport);
+  await device.close();
+  document.querySelectorAll('.online').forEach(element => { element.style.opacity = ''; });
 }
 
 async function enterBootloaderHandler() {

@@ -28,20 +28,21 @@ STATUS_ = [
 
 CONFIG_ = [
     FormField(1001, "Mouse", elem="label"),
-    FormField(71, "Force Mouse Boot Mode", None, {}, "uint8", "checkbox"),
+    FormField(71, "Force Mouse Boot Mode (re-plug mouse)", None, {}, "uint8", "checkbox"),
     FormField(75, "Enable Acceleration", None, {}, "uint8", "checkbox"),
     FormField(77, "Jump Threshold", 0, {"min": 0, "max": 3000}, "uint16", "range"),
 
     FormField(1002, "Keyboard", elem="label"),
-    FormField(72, "Force KBD Boot Protocol", None, {}, "uint8", "checkbox"),
+    FormField(72, "Force KBD Boot Protocol (re-plug keyboard)", None, {}, "uint8", "checkbox"),
+    FormField(74, "Switch Output Key (with Left Ctrl)", None, SHORTCUTS, "uint8"),
     FormField(73, "KBD LED as Indicator", None, {}, "uint8", "checkbox"),
 
     FormField(1004, "Gaming Mode", elem="label"),
-    FormField(83, "Start in Gaming Mode", None, {}, "uint8", "checkbox"),
+    FormField(83, "Start in Gaming Mode (applies at boot)", None, {}, "uint8", "checkbox"),
     FormField(84, "Enable Edge Switching in Gaming Mode", None, {}, "uint8", "checkbox"),
     FormField(85, "Sync Cursor to Entry Edge", None, {}, "uint8", "checkbox"),
 
-    FormField(76, "Enforce Ports", None, {}, "uint8", "checkbox"),
+    FormField(76, "Enforce Ports (re-plug devices)", None, {}, "uint8", "checkbox"),
 ]
 
 OUTPUT_ = [
