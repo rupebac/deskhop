@@ -129,7 +129,18 @@ void _queue_packet(uint8_t *payload, device_t *state, uint8_t type, uint8_t len,
     };
 
     memcpy(generic_packet.data, payload, len);
-    queue_try_add(&state->hid_queue_out, &generic_packet);
+
+    if (inst != ITF_NUM_HID_VENDOR) {
+        queue_try_add(&state->hid_queue_out, &generic_packet);
+        return;
+    }
+
+    /* Nobody may be reading the vendor interface; keep the newest replies and telemetry */
+    if (!queue_try_add(&state->vendor_queue_out, &generic_packet)) {
+        hid_generic_pkt_t oldest;
+        queue_try_remove(&state->vendor_queue_out, &oldest);
+        queue_try_add(&state->vendor_queue_out, &generic_packet);
+    }
 }
 
 void queue_cfg_packet(uart_packet_t *packet, device_t *state) {

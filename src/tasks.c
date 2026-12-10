@@ -171,41 +171,29 @@ void heartbeat_output_task(device_t *state) {
 }
 
 
-/* A host only polls the vendor interface while something has it open (Linux doesn't poll it at
-   all otherwise). Don't let unread config/telemetry replies block media keys queued behind them. */
-#define VENDOR_REPORT_STALE_US 20000
-
-/* Process other outgoing hid report messages. */
-void process_hid_queue_task(device_t *state) {
-    static uint64_t vendor_blocked_since;
+static void send_from_hid_queue(queue_t *queue) {
     hid_generic_pkt_t packet;
 
-    if (!queue_try_peek(&state->hid_queue_out, &packet))
+    if (!queue_try_peek(queue, &packet))
         return;
 
-    if (!tud_hid_n_ready(packet.instance)) {
-        if (packet.instance != ITF_NUM_HID_VENDOR) {
-            vendor_blocked_since = 0;
-            return;
-        }
-
-        uint64_t now = time_us_64();
-        if (!vendor_blocked_since)
-            vendor_blocked_since = now;
-        else if (now - vendor_blocked_since > VENDOR_REPORT_STALE_US) {
-            queue_try_remove(&state->hid_queue_out, &packet);
-            vendor_blocked_since = 0;
-        }
+    if (!tud_hid_n_ready(packet.instance))
         return;
-    }
-    vendor_blocked_since = 0;
 
     /* ... try sending it to the host, if it's successful */
     bool succeeded = tud_hid_n_report(packet.instance, packet.report_id, packet.data, packet.len);
 
     /* ... then we can remove it from the queue. Race conditions shouldn't happen [tm] */
     if (succeeded)
-        queue_try_remove(&state->hid_queue_out, &packet);
+        queue_try_remove(queue, &packet);
+}
+
+/* Process other outgoing hid report messages. Vendor replies have their own queue: a host only
+   polls that interface while something has it open (Linux doesn't otherwise), and unread
+   telemetry must never hold up media keys. */
+void process_hid_queue_task(device_t *state) {
+    send_from_hid_queue(&state->hid_queue_out);
+    send_from_hid_queue(&state->vendor_queue_out);
 }
 
 /* Task that handles copying firmware from the other device to ours */

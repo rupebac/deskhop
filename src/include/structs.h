@@ -116,6 +116,7 @@ typedef struct {
 
     config_t config;       // Device configuration, loaded from flash or defaults used
     queue_t hid_queue_out; // Queue that stores outgoing hid messages
+    queue_t vendor_queue_out; // Config replies and telemetry, kept apart so they never delay keys
     queue_t kbd_queue;     // Queue that stores keyboard reports
     queue_t mouse_queue;   // Queue that stores mouse reports
     queue_t uart_tx_queue; // Queue that stores outgoing packets

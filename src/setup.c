@@ -236,6 +236,7 @@ void initial_setup(device_t *state) {
 
     /* Initialize generic HID packet queue */
     queue_init(&state->hid_queue_out, sizeof(hid_generic_pkt_t), HID_QUEUE_LENGTH);
+    queue_init(&state->vendor_queue_out, sizeof(hid_generic_pkt_t), VENDOR_QUEUE_LENGTH);
 
     /* Initialize UART queue */
     queue_init(&state->uart_tx_queue, sizeof(uart_packet_t), UART_QUEUE_LENGTH);
