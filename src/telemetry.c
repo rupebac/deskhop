@@ -250,7 +250,7 @@ void handle_telemetry_sub_msg(uart_packet_t *packet, device_t *state) {
        run must not cancel another one's pause. Dry run only extends, and ends on its lease or an
        explicit release. */
     bool dry_on = flags & TELEMETRY_SUB_DRY_RUN, dry_off = flags & TELEMETRY_SUB_RELEASE;
-    bool confirm_edge = state->local_mouse && (flags & (TELEMETRY_SUB_DRY_RUN | TELEMETRY_SUB_RELEASE));
+    bool confirm_edge = dry_on || dry_off;
 
     critical_section_enter_blocking(&telemetry_lock);
     bool was_streaming = now_us < t->local_until_us || now_us < t->remote_until_us;
@@ -292,7 +292,7 @@ void telemetry_task(device_t *state) {
     t->edge_pending = false;
     critical_section_exit(&telemetry_lock);
 
-    if (pending)
+    if (pending && state->local_mouse)
         send_edge(state, time_us_64());
 }
 

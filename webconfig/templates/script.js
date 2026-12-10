@@ -1043,9 +1043,9 @@ function trWizRender() {
   if (isNaN(trParams().pos))
     warning = 'Waiting for the settings from DeskHop (click Connect / Read if this stays).';
   else if (w.step <= 2 && (d.offsetX > 0 || d.offsetX + d.screenWidth < d.width))
-    warning = 'This monitor has another one beside it, so its side edges are not walls. Calibrate on a monitor ' +
-              'that touches both the left and right edge of the desktop (stacked monitors are fine), or close this ' +
-              'screen and use Right Shift + F12 + G from one outer desktop edge to the other.';
+    warning = 'Calibrate on a monitor that reaches both outer edges of the desktop. For side-by-side monitors, ' +
+              'close this guide, move to one outer edge, press Right Shift + F12 + G, sweep to the other outer ' +
+              'edge, and press the same shortcut again.';
   else if (w.step < 5 && TR.edge && !(TR.edge.flags & 0x01))
     warning = 'DeskHop is not in gaming mode, calibration only applies to gaming mode (Left Ctrl + Right Shift + G).';
 
